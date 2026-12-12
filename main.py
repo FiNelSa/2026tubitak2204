@@ -15,6 +15,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import wave
 
 import cv2
 import numpy as np
@@ -33,6 +34,8 @@ EMA_ALPHA = 0.5           # 1.0 = yumuşatma yok, düşük değer = daha yavaş/
 MIN_CONF = 35             # yumuşatılmış duygu olasılığı (%) bunun altı söylenmez
 CONFIRM_N = 2             # aynı duygu üst üste bu kadar taramada çıkarsa onayla
 CLEAR_AFTER = 8.0         # sn yüz görünmezse geçmişi sıfırla
+WAKE_LEAD = 0.8           # sn, ses kartı uyansın diye baştaki hışırtı (harf yutarsa artır)
+WORD_GAP = 0.15           # sn, isim ile duygu arası
 SPEAK_GAP = 2.5           # iki konuşma arası minimum süre (sn)
 BIAS = {}                 # duygu ağırlıkları, ör. {"neutral": 1.3, "sad": 0.8}; log'a bakıp ayarla
 ANNOUNCE_CAM = False      # True: sadece wav yoksa espeak ile "Kamera 1, mutlu"
@@ -80,11 +83,36 @@ _speaker = None
 _last_speak_t = 0.0
 
 
+def _join_wavs(paths, out="/tmp/emo_say.wav"):
+    """Sessizlikleri kırpıp tek WAV yapar (16 bit mono, aynı örnekleme hızı)."""
+    parts, rate = [], None
+    for p in paths:
+        with wave.open(p, "rb") as w:
+            rate = w.getframerate()
+            a = np.frombuffer(w.readframes(w.getnframes()), np.int16)
+        loud = np.flatnonzero(np.abs(a.astype(np.int32)) > 150)
+        if loud.size:
+            pad = int(rate * 0.04)
+            a = a[max(loud[0] - pad, 0):loud[-1] + pad]
+        if parts:
+            parts.append(np.zeros(int(rate * WORD_GAP), np.int16))
+        parts.append(a)
+    # tam sıfır bazı kartları uyandırmıyor: çok kısık gürültü
+    lead = np.random.randint(-20, 21, int(rate * WAKE_LEAD)).astype(np.int16)
+    tail = np.zeros(int(rate * 0.2), np.int16)
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(np.concatenate([lead, *parts, tail]).tobytes())
+    return out
+
+
 def _play_cmd(*keys):
     """Hazır WAV'lar varsa aplay, yoksa espeak-ng (yedek)."""
     wavs = [os.path.join(SOUND_DIR, k + ".wav") for k in keys]
     if all(os.path.exists(w) for w in wavs):
-        return ["aplay", "-q", *wavs]
+        return ["aplay", "-q", _join_wavs(wavs)]
     words = [TEXT.get(k, k.removeprefix("name_")) for k in keys]
     return ["espeak-ng", "-v", "tr", ", ".join(words)]
 
