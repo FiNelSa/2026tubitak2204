@@ -76,7 +76,10 @@ def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(VOICE_DIR, exist_ok=True)
     synth = synth_edge if ENGINE == "edge" else synth_piper
-    for key, text in PHRASES.items():
+    faces = os.path.join(HERE, "faces")
+    names = os.listdir(faces) if os.path.isdir(faces) else []
+    phrases = {**PHRASES, **{"name_" + n: n for n in names}}
+    for key, text in phrases.items():
         path = os.path.join(OUT_DIR, key + ".wav")
         try:
             synth(text, path)

@@ -19,6 +19,8 @@ import urllib.request
 import cv2
 import numpy as np
 
+from face_memory import FaceMemory
+
 # ---------------- Ayarlar ----------------
 EMOTION_BACKEND = "hsemotion"   # "hsemotion" veya "deepface"
 HSE_MODEL = "enet_b0_8_best_vgaf"   # alternatif: enet_b0_8_best_afew, enet_b2_8 (daha yavaş)
@@ -57,6 +59,7 @@ running = True
 face_pad = 0.05           # yüz kutusuna eklenen pay (motora göre ayarlanır)
 _hse = None
 DeepFace = None
+memory = None
 
 
 def _stop(*_):
@@ -77,22 +80,23 @@ _speaker = None
 _last_speak_t = 0.0
 
 
-def _play_cmd(key):
-    """Hazır WAV varsa aplay, yoksa espeak-ng (yedek)."""
-    wav = os.path.join(SOUND_DIR, key + ".wav")
-    if os.path.exists(wav):
-        return ["aplay", "-q", wav]
-    return ["espeak-ng", "-v", "tr", TEXT.get(key, key)]
+def _play_cmd(*keys):
+    """Hazır WAV'lar varsa aplay, yoksa espeak-ng (yedek)."""
+    wavs = [os.path.join(SOUND_DIR, k + ".wav") for k in keys]
+    if all(os.path.exists(w) for w in wavs):
+        return ["aplay", "-q", *wavs]
+    words = [TEXT.get(k, k.removeprefix("name_")) for k in keys]
+    return ["espeak-ng", "-v", "tr", ", ".join(words)]
 
 
-def speak(key):
+def speak(*keys):
     """Önceki konuşma bitmediyse veya aralık dolmadıysa konuşmaz. True: çalındı."""
     global _speaker, _last_speak_t
     if _speaker is not None and _speaker.poll() is None:
         return False
     if time.time() - _last_speak_t < SPEAK_GAP:
         return False
-    _speaker = subprocess.Popen(_play_cmd(key),
+    _speaker = subprocess.Popen(_play_cmd(*keys),
                                 stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
     _last_speak_t = time.time()
@@ -132,6 +136,9 @@ class Cam:
         self.cand_n = 0           # aday üst üste kaç tarama
         self.last_spoken = None
         self.last_face_t = 0.0
+        self.person = None        # onaylanmış isim
+        self.name_cand = None
+        self.name_n = 0
 
     def opened(self):
         return self.cap.isOpened()
@@ -148,6 +155,9 @@ class Cam:
         self.cand = None
         self.cand_n = 0
         self.last_spoken = None
+        self.person = None
+        self.name_cand = None
+        self.name_n = 0
 
     def release(self):
         self.cap.release()
@@ -207,7 +217,7 @@ def emotion_probs(crop):
 
 # ---------------- Algılama + analiz ----------------
 def find_face(det, frame):
-    """En büyük yüzün kırpılmış (tam çözünürlük) görüntüsünü döndürür, yoksa None."""
+    """En büyük yüzün (kırpılmış görüntü, küçük kare, YuNet satırı) döndürür, yoksa None."""
     h, w = frame.shape[:2]
     s = DETECT_W / w if w > DETECT_W else 1.0
     small = cv2.resize(frame, (int(w * s), int(h * s))) if s < 1.0 else frame
@@ -223,21 +233,32 @@ def find_face(det, frame):
     crop = frame[y0:y1, x0:x1]
     if crop.size == 0 or crop.shape[0] < 20 or crop.shape[1] < 20:
         return None
-    return crop
+    return crop, small, f
 
 
 def handle_cam(cam, det):
     frame = cam.frame()
     if frame is None:
         return
-    crop = find_face(det, frame)
+    found = find_face(det, frame)
     now = time.time()
 
-    if crop is None:
+    if found is None:
         if now - cam.last_face_t > CLEAR_AFTER:
             cam.reset()
         return
     cam.last_face_t = now
+    crop, small, face = found
+
+    # kişiyi tanı: aynı sonuç CONFIRM_N kez üst üste gelirse kabul et
+    name = memory.identify(small, face)
+    if name == cam.name_cand:
+        cam.name_n += 1
+    else:
+        cam.name_cand, cam.name_n = name, 1
+    if cam.name_n >= CONFIRM_N and name != cam.person:
+        cam.person = name
+        cam.ema = None            # yeni kişi: eski duygu geçmişini karıştırma
 
     try:
         probs = emotion_probs(crop)
@@ -267,9 +288,11 @@ def handle_cam(cam, det):
         cam.cand, cam.cand_n = top, 1
 
     # ifade değiştiyse (son söylenenden farklı ve onaylandıysa) söyle
-    if cam.cand_n >= CONFIRM_N and top != cam.last_spoken:
-        if speak(top):
-            cam.last_spoken = top
+    said = (cam.person, top)
+    if cam.cand_n >= CONFIRM_N and said != cam.last_spoken:
+        keys = ["name_" + cam.person, top] if cam.person else [top]
+        if speak(*keys):
+            cam.last_spoken = said
 
 
 # ---------------- Ana ----------------
@@ -293,6 +316,9 @@ def main():
 
     log("Duygu motoru yükleniyor...")
     init_emotion()
+    global memory
+    memory = FaceMemory()
+    log(f"Tanınan kişiler: {list(memory.db)}")
     log("Hazır.")
     say_blocking("hazir")
 

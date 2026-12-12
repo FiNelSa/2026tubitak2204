@@ -1,0 +1,110 @@
+"""Face memory: OpenCV SFace embeddings on top of YuNet detections.
+
+Enroll:  python face_memory.py <name>   (captures from the camera)
+         or put photos in faces/<name>/*.jpg and run  python face_memory.py
+Use:     name = memory.identify(frame, face)   # face = one YuNet output row
+"""
+import json
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+BASE = Path(__file__).resolve().parent
+SFACE = BASE / "face_recognition_sface_2021dec.onnx"
+YUNET = BASE / "face_detection_yunet_2023mar.onnx"
+DB = BASE / "faces.json"
+ZOO = "https://github.com/opencv/opencv_zoo/raw/main/models/"
+URLS = {SFACE: ZOO + "face_recognition_sface/" + SFACE.name,
+        YUNET: ZOO + "face_detection_yunet/" + YUNET.name}
+THRESHOLD = 0.363  # cosine similarity, OpenCV's reference value
+
+
+def download_models():
+    for path, url in URLS.items():
+        if not path.exists():
+            print("indiriliyor:", path.name, flush=True)
+            tmp = path.with_suffix(".part")
+            urllib.request.urlretrieve(url, tmp)
+            tmp.replace(path)
+
+
+class FaceMemory:
+    def __init__(self):
+        download_models()
+        self.rec = cv2.FaceRecognizerSF.create(str(SFACE), "")
+        self.db = json.loads(DB.read_text("utf-8")) if DB.exists() else {}
+
+    def embed(self, frame, face):
+        aligned = self.rec.alignCrop(frame, face)
+        v = self.rec.feature(aligned).flatten()
+        return v / np.linalg.norm(v)
+
+    def identify(self, frame, face):
+        """Return the best matching name, or None if unknown."""
+        v = self.embed(frame, face)
+        best_name, best = None, THRESHOLD
+        for name, vectors in self.db.items():
+            score = float(np.max(np.array(vectors) @ v))
+            if score >= best:
+                best_name, best = name, score
+        return best_name
+
+    def add(self, name, frame, face):
+        self.db.setdefault(name, []).append(self.embed(frame, face).tolist())
+
+    def save(self):
+        tmp = DB.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.db, ensure_ascii=False), "utf-8")
+        tmp.replace(DB)  # atomic: survives power loss mid-write
+
+
+def enroll_folder(root=BASE / "faces"):
+    memory = FaceMemory()
+    memory.db = {}  # rebuild from photos, so deleting a folder forgets that person
+    detector = cv2.FaceDetectorYN.create(str(YUNET), "", (320, 320), 0.8)
+    for path in sorted(root.glob("*/*")):
+        img = cv2.imread(str(path))
+        if img is None:
+            continue
+        scale = min(1.0, 640 / max(img.shape[:2]))
+        img = cv2.resize(img, None, fx=scale, fy=scale)
+        detector.setInputSize((img.shape[1], img.shape[0]))
+        _, faces = detector.detect(img)
+        if faces is None or len(faces) != 1:
+            print(f"skipped (need exactly 1 face): {path}")
+            continue
+        memory.add(path.parent.name, img, faces[0])
+        print(f"added: {path}")
+    memory.save()
+    print({name: len(v) for name, v in memory.db.items()})
+
+
+def capture(name, count=8):
+    """Cihazın kamerasından fotoğraf çeker (önce: sudo systemctl stop emo)."""
+    folder = BASE / "faces" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    cap = cv2.VideoCapture(0, cv2.CAP_V4L2)
+    cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
+    if not cap.isOpened():
+        sys.exit("kamera açılamadı")
+    for i in range(count):
+        print(f"{i + 1}/{count}: kameraya bak, başını hafif çevir", flush=True)
+        end = time.time() + 2
+        while time.time() < end:
+            cap.grab()
+        ok, frame = cap.read()
+        if ok:
+            cv2.imwrite(str(folder / f"{int(time.time())}.jpg"), frame)
+    cap.release()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 1:
+        capture(sys.argv[1])
+    enroll_folder()

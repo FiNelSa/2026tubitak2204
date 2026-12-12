@@ -5,3 +5,7 @@ voices/
 __pycache__/
 *.pyc
 .venv/
+faces/
+faces.json
+faces.tmp
+*.part
