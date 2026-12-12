@@ -1,0 +1,7 @@
+# Pi'de üretilen/indirilen dosyalar
+sounds/
+voices/
+*.onnx
+__pycache__/
+*.pyc
+.venv/

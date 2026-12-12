@@ -1,0 +1,6 @@
+# Pi'de: python3 -m venv --system-site-packages ~/emo && source ~/emo/bin/activate
+# Ayrıca apt: python3-opencv espeak-ng alsa-utils v4l-utils ffmpeg
+hsemotion-onnx
+edge-tts
+deepface
+tf-keras
