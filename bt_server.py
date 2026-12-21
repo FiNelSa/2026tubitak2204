@@ -34,7 +34,9 @@ try:
     import bluetooth  # PyBluez
 except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
     print(f"PyBluez yok / yuklenemedi: {exc}")
-    print("Pi'de kur:  sudo apt install bluetooth bluez libbluetooth-dev  &&  pip install pybluez2")
+    print("Pi'de kur:  sudo apt install python3-pybluez  &&  "
+          "cp -r /usr/lib/python3/dist-packages/bluetooth /home/pi/emo/lib/python3.11/site-packages/")
+    print("(PyPI'daki pybluez/pybluez2 Python 3.11'de derlenmez; Debian paketi yamali.)")
     sys.exit(1)
 
 from face_mgmt import (
