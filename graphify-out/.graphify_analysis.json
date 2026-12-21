@@ -1,0 +1,175 @@
+{
+  "communities": {
+    "0": [
+      "main",
+      "main_emotion_probs",
+      "main_find_face",
+      "main_handle_cam",
+      "main_init_emotion",
+      "main_log",
+      "main_main",
+      "main_rationale_144",
+      "main_rationale_196",
+      "main_rationale_2",
+      "main_rationale_219",
+      "main_rationale_248",
+      "main_stop",
+      "main_system_stopping",
+      "signal"
+    ],
+    "1": [
+      "asyncio",
+      "audioop",
+      "gen_voices",
+      "gen_voices_main",
+      "gen_voices_post_process",
+      "gen_voices_rationale_2",
+      "gen_voices_synth_edge",
+      "gen_voices_synth_piper",
+      "os",
+      "subprocess",
+      "sys",
+      "wave"
+    ],
+    "2": [
+      "cv2",
+      "face_memory",
+      "face_memory_capture",
+      "face_memory_rationale_1",
+      "face_memory_rationale_87",
+      "json",
+      "numpy",
+      "pathlib",
+      "time",
+      "urllib_request"
+    ],
+    "3": [
+      "main_join_wavs",
+      "main_play_cmd",
+      "main_rationale_112",
+      "main_rationale_121",
+      "main_rationale_135",
+      "main_rationale_87",
+      "main_say_blocking",
+      "main_speak"
+    ],
+    "4": [
+      "face_memory_enroll_folder",
+      "face_memory_facememory",
+      "face_memory_facememory_add",
+      "face_memory_facememory_embed",
+      "face_memory_facememory_identify",
+      "face_memory_facememory_save",
+      "face_memory_rationale_47"
+    ],
+    "5": [
+      "main_cam",
+      "main_cam_frame",
+      "main_cam_init",
+      "main_cam_opened",
+      "main_cam_release",
+      "main_cam_reset",
+      "main_rationale_175"
+    ],
+    "6": [
+      "face_memory_download_models",
+      "face_memory_facememory_init"
+    ],
+    "7": [
+      "update",
+      "update_sh__entry"
+    ]
+  },
+  "cohesion": {
+    "0": 0.20952380952380953,
+    "1": 0.30303030303030304,
+    "2": 0.24444444444444444,
+    "3": 0.25,
+    "4": 0.47619047619047616,
+    "5": 0.2857142857142857,
+    "6": 1.0,
+    "7": 1.0
+  },
+  "gods": [
+    {
+      "id": "face_memory_facememory",
+      "label": "FaceMemory",
+      "degree": 9
+    },
+    {
+      "id": "main_main",
+      "label": "main()",
+      "degree": 8
+    },
+    {
+      "id": "main_cam",
+      "label": "Cam",
+      "degree": 7
+    },
+    {
+      "id": "main_handle_cam",
+      "label": "handle_cam()",
+      "degree": 6
+    },
+    {
+      "id": "face_memory_capture",
+      "label": "capture()",
+      "degree": 5
+    },
+    {
+      "id": "main_play_cmd",
+      "label": "_play_cmd()",
+      "degree": 5
+    },
+    {
+      "id": "face_memory_enroll_folder",
+      "label": "enroll_folder()",
+      "degree": 5
+    },
+    {
+      "id": "main_init_emotion",
+      "label": "init_emotion()",
+      "degree": 4
+    },
+    {
+      "id": "main_log",
+      "label": "log()",
+      "degree": 4
+    },
+    {
+      "id": "gen_voices_main",
+      "label": "main()",
+      "degree": 4
+    }
+  ],
+  "surprises": [
+    {
+      "source": "main()",
+      "target": "FaceMemory",
+      "source_files": [
+        "main.py",
+        "face_memory.py"
+      ],
+      "confidence": "EXTRACTED",
+      "relation": "calls",
+      "why": "bridges separate communities"
+    }
+  ],
+  "questions": [
+    {
+      "type": "bridge_node",
+      "question": "Why does `Cam` connect `Community 5` to `Community 0`?",
+      "why": "High betweenness centrality (0.179) - this node is a cross-community bridge."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `FaceMemory` connect `Community 4` to `Community 0`, `Community 2`, `Community 6`?",
+      "why": "High betweenness centrality (0.174) - this node is a cross-community bridge."
+    },
+    {
+      "type": "bridge_node",
+      "question": "Why does `main()` connect `Community 0` to `Community 3`, `Community 4`, `Community 5`?",
+      "why": "High betweenness centrality (0.050) - this node is a cross-community bridge."
+    }
+  ]
+}

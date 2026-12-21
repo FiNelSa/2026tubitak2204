@@ -1,0 +1,9 @@
+<resources>
+    <color name="colorPrimary">#6D4C41</color>
+    <color name="colorPrimaryDark">#4E342E</color>
+    <color name="colorAccent">#FF8A65</color>
+    <color name="colorSurface">#FFFFFF</color>
+    <color name="colorBackground">#EFEBE9</color>
+    <color name="colorConnected">#2E7D32</color>
+    <color name="colorDisconnected">#C62828</color>
+</resources>

@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">EmoFace</string>
+    <string name="connect">Bağlan</string>
+    <string name="disconnect">Bağlantıyı Kes</string>
+    <string name="refresh">Yenile</string>
+    <string name="add_face">Yüz Ekle</string>
+    <string name="rename_face">Yeniden Adlandır</string>
+    <string name="delete_face">Sil</string>
+    <string name="retrain">Yeniden Eğit</string>
+    <string name="voice">Ses Oluştur</string>
+    <string name="rollback">Geri Al (Son Yedek)</string>
+    <string name="hint_name">İsim</string>
+    <string name="hint_new_name">Yeni İsim</string>
+    <string name="hint_old_name">Eski İsim</string>
+    <string name="status_disconnected">Bağlı değil</string>
+    <string name="status_connecting">Bağlanıyor…</string>
+    <string name="status_connected">Bağlı: %1$s</string>
+    <string name="no_faces">Kayıtlı yüz yok</string>
+    <string name="face_item">%1$s (%2$d foto, ses=%3$s)</string>
+    <string name="msg_sent">Gönderildi: %1$s</string>
+    <string name="msg_response">Yanıt: %1$s</string>
+    <string name="msg_error">Hata: %1$s</string>
+    <string name="choose_device">Cihaz seçin</string>
+    <string name="no_paired_devices">Eşleşmiş cihaz yok. Önce Pi ile Bluetooth eşleştirmesi yapın.</string>
+    <string name="confirm_delete">"%1$s\" sililsin mi? Bu işlem geri alınamaz (son yedekle geri alınabilir)."</string>
+    <string name="yes">Evet</string>
+    <string name="no">Hayır</string>
+</resources>

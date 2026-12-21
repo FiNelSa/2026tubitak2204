@@ -1,0 +1,168 @@
+#!/usr/bin/env python3
+"""Bluetooth RFCOMM server for remote face management (Android app).
+
+Pairs with one Android phone over classic Bluetooth (SPP/RFCOMM) and serves
+a tiny line-oriented protocol:
+
+  Client -> Server (one command per line, newline-terminated):
+    LIST                -> OK <json faces list>
+    ENROLL <isim>       -> OK / ERR
+    RENAME <eski> <yeni>-> OK / ERR
+    DELETE <isim>       -> OK / ERR
+    RETRAIN             -> OK / ERR   (reloads faces.json, restarts emo)
+    VOICE <isim>        -> OK / ERR   (offline Turkish voice)
+    STATUS              -> OK <json>
+    ROLLBACK [yedek]    -> OK / ERR
+    QUIT                -> closes connection
+
+  Server -> Client:
+    OK <payload>
+    ERR <message>
+
+Run on the Pi:  python3 bt_server.py
+It advertises as "EmoFace" and prints the RFCOMM channel on startup.
+Pair the phone, then connect to this service.
+"""
+from __future__ import annotations
+
+import json
+import sys
+import traceback
+from pathlib import Path
+
+try:
+    import bluetooth  # PyBluez
+except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
+    print(f"PyBluez yok / yuklenemedi: {exc}")
+    print("Pi'de kur:  sudo apt install bluetooth bluez libbluetooth-dev  &&  pip install pybluez")
+    sys.exit(1)
+
+from face_mgmt import (
+    list_faces, enroll, rename_face, delete_face, retrain,
+    synth_voice_offline, status, rollback, list_backups,
+)
+
+# Fixed service UUID so the Android app can find "EmoFace" by UUID after pairing.
+SERVICE_NAME = "EmoFace"
+SERVICE_UUID = "944f5320-3b8a-11ee-be56-0242ac120002"
+DESCRIPTION = "Emo face management (Android app)"
+
+
+def _resp_ok(payload=""):
+    return f"OK {payload}\n" if payload else "OK\n"
+
+
+def _resp_err(msg):
+    return f"ERR {msg}\n"
+
+
+def handle_command(line):
+    parts = line.strip().split()
+    if not parts:
+        return _resp_err("bos komut")
+    cmd = parts[0].upper()
+    args = parts[1:]
+
+    try:
+        if cmd == "LIST":
+            return _resp_ok(json.dumps(list_faces(), ensure_ascii=False))
+        if cmd == "STATUS":
+            return _resp_ok(json.dumps(status(), ensure_ascii=False))
+        if cmd == "ENROLL":
+            if not args:
+                return _resp_err("kullanim: ENROLL <isim>")
+            ok, msg = enroll(args[0])
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "RENAME":
+            if len(args) < 2:
+                return _resp_err("kullanim: RENAME <eski> <yeni>")
+            ok, msg = rename_face(args[0], args[1])
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "DELETE":
+            if not args:
+                return _resp_err("kullanim: DELETE <isim>")
+            ok, msg = delete_face(args[0])
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "RETRAIN":
+            ok, msg = retrain()
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "VOICE":
+            if not args:
+                return _resp_err("kullanim: VOICE <isim>")
+            ok, msg = synth_voice_offline(args[0])
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "ROLLBACK":
+            ok, msg = rollback(args[0] if args else None)
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "BACKUPS":
+            return _resp_ok(json.dumps(list_backups(), ensure_ascii=False))
+        if cmd == "QUIT":
+            return "BYE\n"
+        return _resp_err(f"bilinmeyen komut: {cmd}")
+    except Exception as exc:
+        return _resp_err(f"hata: {exc}")
+
+
+def serve():
+    server_sock = bluetooth.BluetoothSocket(bluetooth.RFCOMM)
+    server_sock.bind(("", bluetooth.PORT_ANY))
+    server_sock.listen(1)
+    port = server_sock.getsockname()[1]
+
+    bluetooth.advertise_service(
+        server_sock, SERVICE_NAME,
+        service_id=SERVICE_UUID,
+        service_classes=[SERVICE_UUID, bluetooth.SERIAL_PORT_CLASS],
+        profiles=[bluetooth.SERIAL_PORT_PROFILE],
+        description=DESCRIPTION,
+    )
+
+    print(f"EmoFace Bluetooth sunucu basladi, RFCOMM kanali {port}")
+    print("Telefonu eşleştir (pair) ve bu servise baglan.")
+    print("Durdurmak icin Ctrl+C")
+
+    try:
+        while True:
+            client_sock, addr = server_sock.accept()
+            print(f"Baglanti: {addr}")
+            try:
+                client_sock.settimeout(None)
+                buf = ""
+                while True:
+                    data = client_sock.recv(1024)
+                    if not data:
+                        break
+                    buf += data.decode("utf-8", errors="replace")
+                    while "\n" in buf:
+                        line, buf = buf.split("\n", 1)
+                        line = line.strip()
+                        if not line:
+                            continue
+                        print(f"<- {line}")
+                        if line.upper() == "QUIT":
+                            client_sock.send("BYE\n")
+                            break
+                        resp = handle_command(line)
+                        print(f"-> {resp.strip()}")
+                        client_sock.send(resp.encode("utf-8"))
+            except Exception as exc:
+                print(f"Baglanti hatasi: {exc}")
+            finally:
+                try:
+                    client_sock.close()
+                except Exception:
+                    pass
+                print("Baglanti kapatildi, yeni baglanti bekleniyor...")
+    except KeyboardInterrupt:
+        print("\nDurduruluyor...")
+    finally:
+        server_sock.close()
+        try:
+            bluetooth.stop_advertising(server_sock)
+        except Exception:
+            pass
+        print("Sunucu kapatildi.")
+
+
+if __name__ == "__main__":
+    serve()

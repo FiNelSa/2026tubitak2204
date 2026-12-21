@@ -1,0 +1,26 @@
+{
+  "face_memory.py": {
+    "mtime": 1797877964.8898754,
+    "seen": 1797878313.60591,
+    "ast_hash": "21f559c2d8398edffe9c06856c480ad6",
+    "semantic_hash": "21f559c2d8398edffe9c06856c480ad6"
+  },
+  "gen_voices.py": {
+    "mtime": 1797877964.8898754,
+    "seen": 1797878313.60591,
+    "ast_hash": "9dc4cfcae24f49f14fff24d4a618fa24",
+    "semantic_hash": "9dc4cfcae24f49f14fff24d4a618fa24"
+  },
+  "main.py": {
+    "mtime": 1797877964.8898754,
+    "seen": 1797878313.60591,
+    "ast_hash": "4c78e71149b45e185fe0330302419acf",
+    "semantic_hash": "4c78e71149b45e185fe0330302419acf"
+  },
+  "update.sh": {
+    "mtime": 1797877964.8898754,
+    "seen": 1797878313.60591,
+    "ast_hash": "8e7aca3af1569583e8818a14b0ce80f4",
+    "semantic_hash": "8e7aca3af1569583e8818a14b0ce80f4"
+  }
+}

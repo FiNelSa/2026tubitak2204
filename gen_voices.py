@@ -72,6 +72,17 @@ def post_process(path):
         w.writeframes(silence + frames)
 
 
+def synth_single(name, engine="piper"):
+    """Synthesize one `name_<name>.wav` offline. Default piper = no internet."""
+    path = os.path.join(OUT_DIR, f"{name}.wav")
+    if engine == "piper":
+        synth_piper(name, path)
+    else:
+        synth_edge(name, path)
+    post_process(path)
+    return path
+
+
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
     os.makedirs(VOICE_DIR, exist_ok=True)

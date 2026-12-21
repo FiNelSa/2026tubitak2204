@@ -61,6 +61,53 @@ class FaceMemory:
         tmp.write_text(json.dumps(self.db, ensure_ascii=False), "utf-8")
         tmp.replace(DB)  # atomic: survives power loss mid-write
 
+    def names(self):
+        """Sorted list of enrolled person names."""
+        return sorted(self.db.keys())
+
+    def detail(self):
+        """List of {name, photos, has_voice} for each enrolled person."""
+        sounds = BASE / "sounds"
+        out = []
+        for name in self.names():
+            v = self.db.get(name, [])
+            out.append({
+                "name": name,
+                "photos": len(v),
+                "has_voice": (sounds / f"{name}.wav").exists(),
+            })
+        return out
+
+    def delete(self, name):
+        """Remove a person and their photos/voice; return True if removed."""
+        removed = self.db.pop(name, None) is not None
+        folder = BASE / "faces" / name
+        if folder.exists():
+            import shutil
+            shutil.rmtree(folder, ignore_errors=True)
+        voice = BASE / "sounds" / f"{name}.wav"
+        if voice.exists():
+            voice.unlink(missing_ok=True)
+        if removed:
+            self.save()
+        return removed
+
+    def rename(self, old_name, new_name):
+        """Rename an enrolled person (db key + face folder + voice file)."""
+        if old_name not in self.db:
+            return False
+        if new_name in self.db and new_name != old_name:
+            return False
+        self.db[new_name] = self.db.pop(old_name)
+        folder = BASE / "faces" / old_name
+        if folder.exists():
+            folder.rename(BASE / "faces" / new_name)
+        voice = BASE / "sounds" / f"{old_name}.wav"
+        if voice.exists():
+            voice.rename(BASE / "sounds" / f"{new_name}.wav")
+        self.save()
+        return True
+
 
 def enroll_folder(root=BASE / "faces"):
     memory = FaceMemory()
