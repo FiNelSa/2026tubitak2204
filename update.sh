@@ -8,7 +8,10 @@ git pull --ff-only
 
 # BlueZ 5.66, yerel /run/sdp soketini yalnızca bluetoothd --compat ile oluşturur.
 # pybluez'in advertise_service'i SDP kaydı için bu soketi kullanır; yoksa
-# "[Errno 2] No such file or directory" hatası verir. Drop-in ile --compat ekle.
+# "[Errno 2] No such file or directory" hatası verir.
+# Debian unit'i ProtectSystem=strict kullanıyor: tum dosya sistemi ( /run dahil )
+# read-only oldugu icin bluetoothd soketi olusturamaz. ReadWritePaths=/run ile
+# /run'u yazilabilir yap. Drop-in ile --compat + ReadWritePaths ekle.
 BLUETOOTHD="$(command -v bluetoothd || true)"
 [ -x "$BLUETOOTHD" ] || BLUETOOTHD=/usr/libexec/bluetooth/bluetoothd
 sudo mkdir -p /etc/systemd/system/bluetooth.service.d
@@ -16,6 +19,7 @@ sudo tee /etc/systemd/system/bluetooth.service.d/compat.conf >/dev/null <<EOF
 [Service]
 ExecStart=
 ExecStart=$BLUETOOTHD --compat
+ReadWritePaths=/run
 EOF
 
 sudo cp emo.service /etc/systemd/system/emo.service
@@ -26,3 +30,5 @@ sudo systemctl enable emo bt_server
 sudo systemctl restart emo
 sudo systemctl restart bt_server
 echo "Güncellendi: $(git log -1 --format='%h %s')"
+ls -l /run/sdp || echo "UYARI: /run/sdp yok -- journalctl -u bluetooth -n 20 --no-pager"
+systemctl is-active bluetooth bt_server || true
