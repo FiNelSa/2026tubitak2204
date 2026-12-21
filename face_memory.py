@@ -139,7 +139,8 @@ def capture(name, count=8):
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 1920)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 1080)
     if not cap.isOpened():
-        sys.exit("kamera açılamadı")
+        raise RuntimeError("kamera açılamadı")
+    saved = 0
     for i in range(count):
         print(f"{i + 1}/{count}: kameraya bak, başını hafif çevir", flush=True)
         end = time.time() + 2
@@ -148,7 +149,10 @@ def capture(name, count=8):
         ok, frame = cap.read()
         if ok:
             cv2.imwrite(str(folder / f"{int(time.time())}.jpg"), frame)
+            saved += 1
     cap.release()
+    if not saved:
+        raise RuntimeError("kameradan görüntü alınamadı")
 
 
 if __name__ == "__main__":
