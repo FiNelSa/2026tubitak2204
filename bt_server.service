@@ -1,0 +1,16 @@
+[Unit]
+Description=Bluetooth face management server (Android app)
+After=multi-user.target bluetooth.target
+Wants=bluetooth.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/app
+ExecStart=/home/pi/emo/bin/python -u /home/pi/app/bt_server.py
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=10
+
+[Install]
+WantedBy=multi-user.target
