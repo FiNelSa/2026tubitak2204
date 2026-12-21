@@ -38,12 +38,24 @@ def service_active():
     return r.returncode == 0
 
 
-def service_stop(timeout=15):
-    _run(["systemctl", "stop", SERVICE], timeout=timeout)
+def _systemctl(action, timeout=20):
+    """pi kullanicisi icin sudo gerekir (bkz. update.sh). Hata sessizce yutulmaz."""
+    r = _run(["sudo", "-n", "/usr/bin/systemctl", action, SERVICE], timeout=timeout)
+    if r.returncode != 0:
+        raise RuntimeError(f"emo {action} basarisiz: {r.stderr.strip()}")
 
 
-def service_start(timeout=15):
-    _run(["systemctl", "start", SERVICE], timeout=timeout)
+def service_stop():
+    _systemctl("stop")
+
+
+def service_start():
+    _systemctl("start")
+
+
+def restart():
+    _systemctl("restart")
+    return True, "emo yeniden baslatildi"
 
 
 def backup_db():

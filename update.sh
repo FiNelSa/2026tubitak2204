@@ -24,6 +24,10 @@ EOF
 
 sudo cp emo.service /etc/systemd/system/emo.service
 sudo cp bt_server.service /etc/systemd/system/bt_server.service
+# bt_server pi olarak calisir; emo'yu parolasiz baslatip durdurabilsin.
+echo "pi ALL=(root) NOPASSWD: /usr/bin/systemctl start emo, /usr/bin/systemctl stop emo, /usr/bin/systemctl restart emo" \
+  | sudo tee /etc/sudoers.d/emo >/dev/null
+sudo chmod 0440 /etc/sudoers.d/emo
 sudo systemctl daemon-reload
 sudo systemctl restart bluetooth
 sudo systemctl enable emo bt_server

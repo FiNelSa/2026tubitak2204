@@ -41,7 +41,7 @@ except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
 
 from face_mgmt import (
     list_faces, enroll, rename_face, delete_face, retrain,
-    synth_voice_offline, status, rollback, list_backups,
+    synth_voice_offline, status, rollback, list_backups, restart,
 )
 
 # Fixed service UUID so the Android app can find "EmoFace" by UUID after pairing.
@@ -95,6 +95,9 @@ def handle_command(line):
             return _resp_ok(msg) if ok else _resp_err(msg)
         if cmd == "ROLLBACK":
             ok, msg = rollback(args[0] if args else None)
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "RESTART":
+            ok, msg = restart()
             return _resp_ok(msg) if ok else _resp_err(msg)
         if cmd == "BACKUPS":
             return _resp_ok(json.dumps(list_backups(), ensure_ascii=False))
