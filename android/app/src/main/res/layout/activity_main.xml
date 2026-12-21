@@ -239,7 +239,7 @@
             android:background="@android:color/white"
             android:padding="8dp"
             android:scrollbars="vertical"
-            android:textAppearance="?attr/textAppearanceSmall"
+            android:textAppearance="?android:attr/textAppearanceSmall"
             android:textColor="@android:color/black" />
 
         <TextView

@@ -19,7 +19,6 @@ import java.util.UUID
 
 const val SERVICE_UUID_STRING = "944f5320-3b8a-11ee-be56-0242ac120002"
 const val SERVICE_NAME = "EmoFace"
-const val SOCKET_READ_TIMEOUT_MS = 300_000
 
 class MainActivity : AppCompatActivity() {
 
@@ -212,7 +211,6 @@ class MainActivity : AppCompatActivity() {
                 val uuid = UUID.fromString(SERVICE_UUID_STRING)
                 val s = device.createRfcommSocketToServiceRecord(uuid)
                 s.connect()
-                s.soTimeout = SOCKET_READ_TIMEOUT_MS
                 out = PrintWriter(s.outputStream, true)
                 inReader = BufferedReader(InputStreamReader(s.inputStream, "UTF-8"))
                 socket = s
@@ -273,7 +271,7 @@ class MainActivity : AppCompatActivity() {
         }
         log("Gönderildi: $cmd")
         workerHandler.post {
-            val response = sendAndReceive(cmd) ?: return@workerHandler
+            val response = sendAndReceive(cmd) ?: return@post
             mainHandler.post {
                 log("Yanıt: $response")
                 when {
