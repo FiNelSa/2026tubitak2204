@@ -126,6 +126,51 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showNetworks(json: JSONObject) {
+        val array = json.getJSONArray("networks")
+        val names = (0 until array.length()).map { array.getString(it) }
+        val current = json.getString("current")
+        val title = if (current.isEmpty()) getString(R.string.wifi_none)
+            else getString(R.string.wifi_current, current)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(title)
+            .setItems((names + getString(R.string.wifi_other)).toTypedArray()) { _, i ->
+                askWifi(names.getOrNull(i))
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    /** ssid null ise ağ adı da elle girilir (gizli ağ). */
+    private fun askWifi(ssid: String?) {
+        val name = EditText(this).apply {
+            setHint(R.string.wifi_name)
+            inputType = InputType.TYPE_CLASS_TEXT
+        }
+        val password = EditText(this).apply {
+            setHint(R.string.wifi_password)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, 0, pad, 0)
+            if (ssid == null) addView(name)
+            addView(password)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(ssid ?: getString(R.string.wifi_other))
+            .setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.wifi_join) { _, _ ->
+                val json = JSONObject()
+                    .put("ssid", ssid ?: name.text.toString())
+                    .put("password", password.text.toString())
+                send("WIFI_CONNECT $json", getString(R.string.busy_wifi))
+            }
+            .show()
+    }
+
     private fun warnStale() {
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.warn_title)
@@ -166,6 +211,7 @@ class MainActivity : AppCompatActivity() {
     private fun showMenu() {
         val actions = mutableListOf<Pair<Int, () -> Unit>>()
         if (reader != null && busyText == null) {
+            actions += R.string.wifi to { send("WIFI_LIST", getString(R.string.busy_scan)) }
             actions += R.string.refresh to { send("LIST") }
             actions += R.string.retrain to { send("RETRAIN") }
             actions += R.string.rollback to { send("ROLLBACK") }
@@ -260,7 +306,7 @@ class MainActivity : AppCompatActivity() {
         val s = socket ?: return
         val input = reader ?: return
         busyText = busy
-        history.appendLine("> $cmd")
+        history.appendLine("> ${cmd.substringBefore(' ')}")
         render()
         io.execute {
             val reply = try {
@@ -282,6 +328,9 @@ class MainActivity : AppCompatActivity() {
             notify(getString(R.string.failed, reply.removePrefix("ERR ")))
         } else if (cmd == "LIST") {
             try { showFaces(reply.removePrefix("OK ")) }
+            catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
+        } else if (cmd == "WIFI_LIST") {
+            try { showNetworks(JSONObject(reply.removePrefix("OK "))) }
             catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
         } else {
             notify(getString(R.string.done))

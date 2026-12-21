@@ -45,4 +45,13 @@
     <string name="warn_title">Emo’yu kontrol edin</string>
     <string name="warn_msg">Bilinen hata: Emo yeniden başlamazsa silinen veya adı değişen kişiyi eski haliyle tanımaya devam edebilir. Öyle olursa yeniden başlatın.</string>
     <string name="later">Sonra</string>
+    <string name="wifi">Wi-Fi Ağına Bağla</string>
+    <string name="wifi_current">Şu anki ağ: %1$s</string>
+    <string name="wifi_none">Wi-Fi bağlı değil</string>
+    <string name="wifi_other">Diğer ağ…</string>
+    <string name="wifi_name">Ağ adı</string>
+    <string name="wifi_password">Parola (açık ağsa boş bırakın)</string>
+    <string name="wifi_join">Bağlan</string>
+    <string name="busy_scan">Ağlar taranıyor…</string>
+    <string name="busy_wifi">Wi-Fi’ye bağlanılıyor… (en fazla 30 sn)</string>
 </resources>

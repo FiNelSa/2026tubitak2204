@@ -39,6 +39,7 @@ except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
     print("(PyPI'daki pybluez/pybluez2 Python 3.11'de derlenmez; Debian paketi yamali.)")
     sys.exit(1)
 
+import wifi
 from face_mgmt import (
     list_faces, enroll, rename_face, delete_face, retrain,
     synth_voice_offline, status, rollback, list_backups, restart,
@@ -66,6 +67,11 @@ def handle_command(line):
     args = parts[1:]
 
     try:
+        if cmd == "WIFI_LIST":
+            return _resp_ok(json.dumps(wifi.scan(), ensure_ascii=False))
+        if cmd == "WIFI_CONNECT":
+            data = json.loads(line.strip().split(None, 1)[1])
+            return _resp_ok(wifi.connect(data["ssid"], data.get("password", "")))
         if cmd == "LIST":
             return _resp_ok(json.dumps(list_faces(), ensure_ascii=False))
         if cmd == "STATUS":
@@ -149,7 +155,7 @@ def serve():
                         line = line.strip()
                         if not line:
                             continue
-                        print(f"<- {line}")
+                        print(f"<- {line.split()[0]}")  # argumanlar (parola) loglanmaz
                         if line.upper() == "QUIT":
                             client_sock.send("BYE\n")
                             break

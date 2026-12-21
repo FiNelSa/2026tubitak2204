@@ -25,9 +25,16 @@ EOF
 sudo cp emo.service /etc/systemd/system/emo.service
 sudo cp bt_server.service /etc/systemd/system/bt_server.service
 # bt_server pi olarak calisir; emo'yu parolasiz baslatip durdurabilsin.
-echo "pi ALL=(root) NOPASSWD: /usr/bin/systemctl start emo, /usr/bin/systemctl stop emo, /usr/bin/systemctl restart emo" \
-  | sudo tee /etc/sudoers.d/emo >/dev/null
-sudo chmod 0440 /etc/sudoers.d/emo
+# Ayni sekilde Wi-Fi tarama/baglanma. Bozuk sudoers sudo'yu kilitler: once visudo ile dogrula.
+TMP="$(mktemp)"
+cat > "$TMP" <<'EOF'
+pi ALL=(root) NOPASSWD: /usr/bin/systemctl start emo, /usr/bin/systemctl stop emo, /usr/bin/systemctl restart emo
+pi ALL=(root) NOPASSWD: /usr/bin/nmcli -t -e no -f SSID device wifi list --rescan yes
+pi ALL=(root) NOPASSWD: /usr/bin/nmcli --wait 30 --ask device wifi connect *
+EOF
+sudo visudo -cf "$TMP"
+sudo install -m 0440 "$TMP" /etc/sudoers.d/emo
+rm -f "$TMP"
 sudo systemctl daemon-reload
 sudo systemctl restart bluetooth
 sudo systemctl enable emo bt_server
