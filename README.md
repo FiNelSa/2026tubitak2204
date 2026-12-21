@@ -58,6 +58,8 @@ Sunucu "EmoFace" olarak reklam yapar ve RFCOMM kanalını yazdırır. Android ap
 
 `bt_server` için adapter **açık + keşfedilebilir** olmalıdır (pybluez `advertise_service` `HCI_PSCAN`+`HCI_ISCAN` ister; aksi halde `no advertisable device` hatası verir). `bt_server.service` bunu başlamadan önce kendisi ayarlar (`bluetoothctl power on / discoverable-timeout 0 / discoverable on / pairable on`); manuel bir şey yapmana gerek yok.
 
+Ayrıca BlueZ 5.66, yerel `/run/sdp` soketini yalnızca `bluetoothd --compat` ile oluşturur; pybluez'in `advertise_service`'i buna ihtiyaç duyar (yoksa `[Errno 2] No such file or directory`). `update.sh` bunun için `/etc/systemd/system/bluetooth.service.d/compat.conf` drop-in'ini kurar ve `bluetooth` servisini yeniden başlatır.
+
 Not: PyPI'daki `pybluez` ve `pybluez2` Python 3.11'de **derlenmez** (`pybluez` `use_2to3` kullanıyor; `pybluez2` sdist'inde `btmodule.h` eksik ve `Py_TYPE() = ...` 3.11'de derlenmiyor). Bu yüzden Debian'ın yamalı `python3-bluez` paketi (kaynak: pybluez 0.23-5.1, `python3.11.patch` içerir, arm64 için `_bluetooth.cpython-311-aarch64-linux-gnu.so` sağlar) kullanılır. Paket adı `python3-pybluez` değil, **`python3-bluez`**.
 Kurulumu doğrula:
 ```bash
