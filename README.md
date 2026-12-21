@@ -35,7 +35,7 @@ Pi 4'(de) yerleşik Bluetooth 5.0 vardır. Bağlantı **Bluetooth Classic (RFCOM
 
 ### Pi tarafı kurulumu
 ```bash
-sudo apt install bluetooth bluez python3-pybluez piper
+sudo apt install bluetooth bluez python3-bluez piper
 sudo systemctl enable --now bluetooth
 /home/pi/emo/bin/pip install edge-tts
 
@@ -56,7 +56,7 @@ python3 bt_server.py
 ```
 Sunucu "EmoFace" olarak reklam yapar ve RFCOMM kanalını yazdırır. Android app bu servise bağlanır.
 
-Not: PyPI'daki `pybluez` ve `pybluez2` Python 3.11'de **derlenmez** (`pybluez` `use_2to3` kullanıyor; `pybluez2` sdist'inde `btmodule.h` eksik ve `Py_TYPE() = ...` 3.11'de derlenmiyor). Bu yüzden Debian'ın yamalı `python3-pybluez` paketi (0.23-5.1, `python3.11.patch` içerir) kullanılır.
+Not: PyPI'daki `pybluez` ve `pybluez2` Python 3.11'de **derlenmez** (`pybluez` `use_2to3` kullanıyor; `pybluez2` sdist'inde `btmodule.h` eksik ve `Py_TYPE() = ...` 3.11'de derlenmiyor). Bu yüzden Debian'ın yamalı `python3-bluez` paketi (kaynak: pybluez 0.23-5.1, `python3.11.patch` içerir, arm64 için `_bluetooth.cpython-311-aarch64-linux-gnu.so` sağlar) kullanılır. Paket adı `python3-pybluez` değil, **`python3-bluez`**.
 Kurulumu doğrula:
 ```bash
 /home/pi/emo/bin/python -c "import bluetooth; print(bluetooth.__file__)"
