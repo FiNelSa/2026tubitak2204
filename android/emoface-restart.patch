@@ -1,0 +1,140 @@
+diff --git a/android/app/src/main/java/com/emoface/app/MainActivity.kt b/android/app/src/main/java/com/emoface/app/MainActivity.kt
+index 1b1a3ef..c5c3aae 100644
+--- a/android/app/src/main/java/com/emoface/app/MainActivity.kt
++++ b/android/app/src/main/java/com/emoface/app/MainActivity.kt
+@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
+                 send("ENROLL $it", getString(R.string.busy_add))
+             }
+         }
++        ui.btnRestart.setOnClickListener { send("RESTART") }
+         ui.btnMore.setOnClickListener { showMenu() }
+         ui.listFaces.setOnItemClickListener { _, _, i, _ -> showPerson(faces[i]) }
+         render()
+@@ -97,6 +98,7 @@ class MainActivity : AppCompatActivity() {
+         ui.btnConnect.setText(if (socket != null) R.string.disconnect else R.string.connect)
+         ui.btnAdd.isEnabled = idle
+         ui.listFaces.isEnabled = idle
++        ui.btnRestart.isEnabled = idle
+         ui.busy.visibility = if (busyText != null) View.VISIBLE else View.GONE
+         ui.tvBusy.text = busyText
+         ui.listFaces.visibility = if (faces.isEmpty()) View.GONE else View.VISIBLE
+@@ -124,6 +126,15 @@ class MainActivity : AppCompatActivity() {
+         }
+     }
+ 
++    private fun warnStale() {
++        MaterialAlertDialogBuilder(this)
++            .setTitle(R.string.warn_title)
++            .setMessage(R.string.warn_msg)
++            .setNegativeButton(R.string.later, null)
++            .setPositiveButton(R.string.restart) { _, _ -> send("RESTART") }
++            .show()
++    }
++
+     private fun sheet(title: String, actions: List<Pair<Int, () -> Unit>>) {
+         val dialog = BottomSheetDialog(this)
+         val pad = (16 * resources.displayMetrics.density).toInt()
+@@ -274,6 +285,7 @@ class MainActivity : AppCompatActivity() {
+             catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
+         } else {
+             notify(getString(R.string.done))
++            if (listOf("DELETE", "RENAME", "ROLLBACK").any { cmd.startsWith(it) }) warnStale()
+             return send("LIST")
+         }
+         render()
+diff --git a/android/app/src/main/res/layout/activity_main.xml b/android/app/src/main/res/layout/activity_main.xml
+index 8b4230b..6bbe8b0 100644
+--- a/android/app/src/main/res/layout/activity_main.xml
++++ b/android/app/src/main/res/layout/activity_main.xml
+@@ -48,4 +48,7 @@
+ 
+     <Button android:id="@+id/btn_add" style="@style/Btn" android:layout_width="match_parent"
+         android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/add_face" />
++
++    <Button android:id="@+id/btn_restart" style="@style/Btn.Plain" android:layout_width="match_parent"
++        android:layout_height="wrap_content" android:text="@string/restart" />
+ </LinearLayout>
+diff --git a/android/app/src/main/res/values/strings.xml b/android/app/src/main/res/values/strings.xml
+index 95cffa8..dfc086f 100644
+--- a/android/app/src/main/res/values/strings.xml
++++ b/android/app/src/main/res/values/strings.xml
+@@ -41,4 +41,8 @@
+     <string name="no_permission">Bluetooth izni gerekli.</string>
+     <string name="bt_off">Bluetooth’u açıp tekrar deneyin.</string>
+     <string name="no_bt">Bu cihazda Bluetooth yok.</string>
++    <string name="restart">Emo’yu Yeniden Başlat</string>
++    <string name="warn_title">Emo’yu kontrol edin</string>
++    <string name="warn_msg">Bilinen hata: Emo yeniden başlamazsa silinen veya adı değişen kişiyi eski haliyle tanımaya devam edebilir. Öyle olursa yeniden başlatın.</string>
++    <string name="later">Sonra</string>
+ </resources>
+diff --git a/bt_server.py b/bt_server.py
+index 8ed5391..98198b5 100644
+--- a/bt_server.py
++++ b/bt_server.py
+@@ -41,7 +41,7 @@ except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
+ 
+ from face_mgmt import (
+     list_faces, enroll, rename_face, delete_face, retrain,
+-    synth_voice_offline, status, rollback, list_backups,
++    synth_voice_offline, status, rollback, list_backups, restart,
+ )
+ 
+ # Fixed service UUID so the Android app can find "EmoFace" by UUID after pairing.
+@@ -96,6 +96,9 @@ def handle_command(line):
+         if cmd == "ROLLBACK":
+             ok, msg = rollback(args[0] if args else None)
+             return _resp_ok(msg) if ok else _resp_err(msg)
++        if cmd == "RESTART":
++            ok, msg = restart()
++            return _resp_ok(msg) if ok else _resp_err(msg)
+         if cmd == "BACKUPS":
+             return _resp_ok(json.dumps(list_backups(), ensure_ascii=False))
+         if cmd == "QUIT":
+diff --git a/face_mgmt.py b/face_mgmt.py
+index a5bcd83..d02d590 100644
+--- a/face_mgmt.py
++++ b/face_mgmt.py
+@@ -38,12 +38,24 @@ def service_active():
+     return r.returncode == 0
+ 
+ 
+-def service_stop(timeout=15):
+-    _run(["systemctl", "stop", SERVICE], timeout=timeout)
++def _systemctl(action, timeout=20):
++    """pi kullanicisi icin sudo gerekir (bkz. update.sh). Hata sessizce yutulmaz."""
++    r = _run(["sudo", "-n", "/usr/bin/systemctl", action, SERVICE], timeout=timeout)
++    if r.returncode != 0:
++        raise RuntimeError(f"emo {action} basarisiz: {r.stderr.strip()}")
+ 
+ 
+-def service_start(timeout=15):
+-    _run(["systemctl", "start", SERVICE], timeout=timeout)
++def service_stop():
++    _systemctl("stop")
++
++
++def service_start():
++    _systemctl("start")
++
++
++def restart():
++    _systemctl("restart")
++    return True, "emo yeniden baslatildi"
+ 
+ 
+ def backup_db():
+diff --git a/update.sh b/update.sh
+index 260d99d..f841c70 100644
+--- a/update.sh
++++ b/update.sh
+@@ -24,6 +24,10 @@ EOF
+ 
+ sudo cp emo.service /etc/systemd/system/emo.service
+ sudo cp bt_server.service /etc/systemd/system/bt_server.service
++# bt_server pi olarak calisir; emo'yu parolasiz baslatip durdurabilsin.
++echo "pi ALL=(root) NOPASSWD: /usr/bin/systemctl start emo, /usr/bin/systemctl stop emo, /usr/bin/systemctl restart emo" \
++  | sudo tee /etc/sudoers.d/emo >/dev/null
++sudo chmod 0440 /etc/sudoers.d/emo
+ sudo systemctl daemon-reload
+ sudo systemctl restart bluetooth
+ sudo systemctl enable emo bt_server

@@ -1,306 +1,313 @@
 package com.emoface.app
 
-import android.app.AlertDialog
+import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.HandlerThread
-import android.os.Looper
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import com.emoface.app.databinding.ActivityMainBinding
+import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
+import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.IOException
-import java.io.InputStreamReader
-import java.io.PrintWriter
+import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.Executors
 
-const val SERVICE_UUID_STRING = "944f5320-3b8a-11ee-be56-0242ac120002"
-const val SERVICE_NAME = "EmoFace"
+private val SERVICE_UUID: UUID = UUID.fromString("944f5320-3b8a-11ee-be56-0242ac120002")
+private val NAME_RULE = Regex("[\\p{L}\\p{N}_-]+")
+
+private data class Face(val name: String, val photos: Int, val hasVoice: Boolean)
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var binding: ActivityMainBinding
+    private lateinit var ui: ActivityMainBinding
+    private val adapter by lazy { BluetoothAdapter.getDefaultAdapter() }
+    private val io = Executors.newSingleThreadExecutor()
+    private val history = StringBuilder()
 
-    private val btAdapter by lazy { BluetoothAdapter.getDefaultAdapter() }
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val workerThread = HandlerThread("EmoFaceWorker").apply { start() }
-    private val workerHandler = Handler(workerThread.looper)
-
+    // Main-thread state. A non-null socket with a null reader means "connecting".
     private var socket: BluetoothSocket? = null
-    private var out: PrintWriter? = null
-    private var inReader: BufferedReader? = null
-    private var connectedDevice: BluetoothDevice? = null
+    private var reader: BufferedReader? = null
+    private var deviceName = ""
+    private var busyText: String? = null
+    private var faces = listOf<Face>()
 
-    // Permission launcher for BLUETOOTH_CONNECT (Android 12+).
-    private val requestConnectPermission =
-        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
-            if (granted) {
-                log("Bluetooth izni verildi.")
-                pickAndConnect()
-            } else {
-                log("Bluetooth izni reddedildi - ayarlardan etkinleştirmelisiniz.", error = true)
-            }
-        }
-
-    private val requestEnableBt =
-        registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == android.app.Activity.RESULT_OK) {
-                log("Bluetooth etkinleştirildi.")
-                pickAndConnect()
-            } else {
-                log("Bluetooth etkinleştirilmedi.", error = true)
-            }
-        }
+    private val askPermission = registerForActivityResult(RequestPermission()) { granted ->
+        if (granted) pickDevice() else notify(getString(R.string.no_permission))
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+        ui = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(ui.root)
 
-        if (btAdapter == null) {
-            log("Bu cihazda Bluetooth bulunamadı.", error = true)
-            setConnectEnabled(false)
-            return
+        ui.btnConnect.setOnClickListener {
+            if (socket != null) disconnect()
+            else if (Build.VERSION.SDK_INT >= 31 &&
+                checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+            ) askPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            else pickDevice()
         }
-
-        binding.btnConnect.setOnClickListener {
-            ensureConnectPermission { pickAndConnect() }
-        }
-        binding.btnDisconnect.setOnClickListener { disconnect() }
-        binding.btnRefresh.setOnClickListener { runCommand("LIST") }
-        binding.btnAdd.setOnClickListener { runCommand("ENROLL ${binding.etAddName.text.toString().trim()}") }
-        binding.btnRename.setOnClickListener {
-            runCommand("RENAME ${binding.etRenameOld.text.toString().trim()} ${binding.etRenameNew.text.toString().trim()}")
-        }
-        binding.btnDelete.setOnClickListener {
-            val name = binding.etDeleteName.text.toString().trim()
-            if (name.isNotEmpty()) {
-                confirmDelete(name) { runCommand("DELETE $name") }
+        ui.btnAdd.setOnClickListener {
+            askName(R.string.add_face, R.string.start, getString(R.string.add_help), "") {
+                send("ENROLL $it", getString(R.string.busy_add))
             }
         }
-        binding.btnRetrain.setOnClickListener { runCommand("RETRAIN") }
-        binding.btnVoice.setOnClickListener { runCommand("VOICE ${binding.etAddName.text.toString().trim()}") }
-        binding.btnRollback.setOnClickListener { runCommand("ROLLBACK") }
-
-        refreshFaces()
-        updateUi(connected = false)
+        ui.btnRestart.setOnClickListener { send("RESTART") }
+        ui.btnMore.setOnClickListener { showMenu() }
+        ui.listFaces.setOnItemClickListener { _, _, i, _ -> showPerson(faces[i]) }
+        render()
     }
 
     override fun onDestroy() {
-        disconnect()
-        workerThread.quitSafely()
+        close()
+        io.shutdown()
         super.onDestroy()
     }
 
-    // ------------------------------------------------------------------ UI
+    // ---------------------------------------------------------------- UI
 
-    private fun log(msg: String, error: Boolean = false) {
-        mainHandler.post {
-            val tv = binding.tvLog
-            val prefix = if (error) "[HATA] " else ""
-            tv.append("$prefix$msg\n")
+    private fun render() {
+        val connected = reader != null
+        val idle = connected && busyText == null
+        ui.tvStatus.text = when {
+            connected -> getString(R.string.status_connected, deviceName)
+            socket != null -> getString(R.string.status_connecting)
+            else -> getString(R.string.status_disconnected)
         }
-    }
-
-    private fun showToast(msg: String) {
-        mainHandler.post {
-            android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    private fun setConnectEnabled(enabled: Boolean) {
-        binding.btnConnect.isEnabled = enabled
-    }
-
-    private fun updateUi(connected: Boolean, device: BluetoothDevice? = null) {
-        connectedDevice = device
-        binding.btnDisconnect.isEnabled = connected
-        binding.btnConnect.isEnabled = !connected
-        binding.btnRefresh.isEnabled = connected
-        binding.btnAdd.isEnabled = connected
-        binding.btnRename.isEnabled = connected
-        binding.btnDelete.isEnabled = connected
-        binding.btnRetrain.isEnabled = connected
-        binding.btnVoice.isEnabled = connected
-        binding.btnRollback.isEnabled = connected
-
-        val statusTv = binding.tvStatus
-        if (connected) {
-            statusTv.text = getString(R.string.status_connected, device?.name ?: device?.address ?: "?")
-            statusTv.setTextColor(android.graphics.Color.parseColor("#2E7D32"))
-        } else {
-            statusTv.text = getString(R.string.status_disconnected)
-            statusTv.setTextColor(android.graphics.Color.parseColor("#C62828"))
-        }
-    }
-
-    private fun refreshFaces() {
-        // Last known list is shown after LIST command; clear until then.
-        binding.listFaces.adapter = null
+        ui.dot.background.mutate().setTint(
+            ContextCompat.getColor(this, if (connected) R.color.ok else R.color.secondary))
+        ui.btnConnect.setText(if (socket != null) R.string.disconnect else R.string.connect)
+        ui.btnAdd.isEnabled = idle
+        ui.listFaces.isEnabled = idle
+        ui.btnRestart.isEnabled = idle
+        ui.busy.visibility = if (busyText != null) View.VISIBLE else View.GONE
+        ui.tvBusy.text = busyText
+        ui.listFaces.visibility = if (faces.isEmpty()) View.GONE else View.VISIBLE
+        ui.tvEmpty.visibility = if (faces.isEmpty()) View.VISIBLE else View.GONE
+        ui.tvEmpty.setText(if (connected) R.string.empty else R.string.empty_off)
     }
 
     private fun showFaces(json: String) {
-        try {
-            val obj = org.json.JSONObject(json)
-            val arr = obj.getJSONArray("faces")
-            val items = mutableListOf<String>()
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val name = o.getString("name")
-                val photos = o.getInt("photos")
-                val hasVoice = o.getBoolean("has_voice")
-                val voiceTxt = if (hasVoice) "var" else "yok"
-                items.add(getString(R.string.face_item, name, photos, voiceTxt))
+        val array = JSONObject(json).getJSONArray("faces")
+        faces = (0 until array.length()).map {
+            val o = array.getJSONObject(it)
+            Face(o.getString("name"), o.getInt("photos"), o.getBoolean("has_voice"))
+        }
+        ui.listFaces.adapter = object : ArrayAdapter<Face>(this, R.layout.list_item_face, R.id.name, faces) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = convertView ?: layoutInflater.inflate(R.layout.list_item_face, parent, false)
+                val face = faces[position]
+                row.findViewById<TextView>(R.id.avatar).text = face.name.take(1).uppercase(Locale("tr"))
+                row.findViewById<TextView>(R.id.name).text = face.name
+                row.findViewById<TextView>(R.id.detail).text = getString(
+                    R.string.detail, face.photos,
+                    getString(if (face.hasVoice) R.string.voice_yes else R.string.voice_no))
+                return row
             }
-            mainHandler.post {
-                val adapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, items)
-                binding.listFaces.adapter = adapter
-                if (items.isEmpty()) {
-                    log(getString(R.string.no_faces))
-                }
-            }
-        } catch (e: Exception) {
-            log("Liste çözümlenemedi: $json", error = true)
         }
     }
 
-    // ------------------------------------------------------------------ Permission
+    private fun warnStale() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.warn_title)
+            .setMessage(R.string.warn_msg)
+            .setNegativeButton(R.string.later, null)
+            .setPositiveButton(R.string.restart) { _, _ -> send("RESTART") }
+            .show()
+    }
 
-    private fun ensureConnectPermission(action: () -> Unit) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
-            ) {
-                action()
-            } else {
-                requestConnectPermission.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
-            }
-        } else {
-            action()
+    private fun sheet(title: String, actions: List<Pair<Int, () -> Unit>>) {
+        val dialog = BottomSheetDialog(this)
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+        }
+        box.addView(TextView(this).apply {
+            text = title
+            textSize = 20f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(pad, 0, pad, pad / 2)
+        })
+        for ((label, action) in actions) {
+            box.addView(MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+                setText(label)
+                textSize = 17f
+                isAllCaps = false
+                letterSpacing = 0f
+                minHeight = pad * 3
+                if (label == R.string.delete_face) setTextColor(ContextCompat.getColor(context, R.color.danger))
+                setOnClickListener { dialog.dismiss(); action() }
+            })
+        }
+        dialog.setContentView(box)
+        dialog.show()
+    }
+
+    private fun showMenu() {
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        if (reader != null && busyText == null) {
+            actions += R.string.refresh to { send("LIST") }
+            actions += R.string.retrain to { send("RETRAIN") }
+            actions += R.string.rollback to { send("ROLLBACK") }
+        }
+        actions += R.string.log to {
+            MaterialAlertDialogBuilder(this).setTitle(R.string.log).setMessage(history.toString())
+                .setPositiveButton(R.string.close, null).show()
+            Unit
+        }
+        sheet(getString(R.string.more), actions)
+    }
+
+    private fun showPerson(face: Face) = sheet(face.name, listOf(
+        R.string.rename_face to {
+            askName(R.string.rename_face, R.string.save, null, face.name) { send("RENAME ${face.name} $it") }
+        },
+        R.string.voice to { send("VOICE ${face.name}") },
+        R.string.delete_face to {
+            val d = MaterialAlertDialogBuilder(this)
+                .setTitle(getString(R.string.confirm_delete, face.name))
+                .setMessage(R.string.confirm_delete_msg)
+                .setNegativeButton(R.string.cancel, null)
+                .setPositiveButton(R.string.delete_face) { _, _ -> send("DELETE ${face.name}") }
+                .show()
+            d.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+                .setTextColor(ContextCompat.getColor(this, R.color.danger))
+        }
+    ))
+
+    private fun askName(title: Int, ok: Int, help: String?, initial: String, done: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setHint(R.string.hint_name)
+            setText(initial)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = FrameLayout(this).apply { setPadding(pad, 0, pad, 0); addView(input) }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(title).setMessage(help).setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(ok, null)
+            .show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val name = input.text.toString().trim()
+            if (NAME_RULE.matches(name)) { dialog.dismiss(); done(name) }
+            else input.error = getString(R.string.bad_name)
         }
     }
 
-    // ------------------------------------------------------------------ Bluetooth
+    private fun notify(message: String) {
+        history.appendLine(message)
+        Snackbar.make(ui.root, message, Snackbar.LENGTH_LONG).setAnchorView(ui.btnAdd).show()
+    }
 
-    private fun pickAndConnect() {
-        val paired = btAdapter?.bondedDevices ?: emptySet()
-        if (paired.isEmpty()) {
-            log(getString(R.string.no_paired_devices), error = true)
-            showToast(getString(R.string.no_paired_devices))
-            return
-        }
-        val names = paired.map { it.name ?: it.address }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.choose_device))
-            .setItems(names) { _, which ->
-                val device = paired.toList()[which]
-                connect(device)
-            }
-            .setNegativeButton(getString(android.R.string.cancel)) { _, _ -> }
+    // ---------------------------------------------------------------- Bluetooth
+
+    private fun pickDevice() {
+        val bt = adapter ?: return notify(getString(R.string.no_bt))
+        if (!bt.isEnabled) return notify(getString(R.string.bt_off))
+        val paired = bt.bondedDevices.toList()
+        if (paired.isEmpty()) return notify(getString(R.string.no_paired_devices))
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.choose_device)
+            .setItems(paired.map { it.name ?: it.address }.toTypedArray()) { _, i -> connect(paired[i]) }
+            .setNegativeButton(R.string.cancel, null)
             .show()
     }
 
     private fun connect(device: BluetoothDevice) {
-        disconnect()
-        log("${getString(R.string.status_connecting)} ${device.name ?: device.address}")
-        workerHandler.post {
+        val s = try {
+            device.createRfcommSocketToServiceRecord(SERVICE_UUID)
+        } catch (e: IOException) {
+            return notify(getString(R.string.connect_failed))
+        }
+        socket = s
+        deviceName = device.name ?: device.address
+        render()
+        io.execute {
             try {
-                val uuid = UUID.fromString(SERVICE_UUID_STRING)
-                val s = device.createRfcommSocketToServiceRecord(uuid)
                 s.connect()
-                out = PrintWriter(s.outputStream, true)
-                inReader = BufferedReader(InputStreamReader(s.inputStream, "UTF-8"))
-                socket = s
-                connectedDevice = device
-                mainHandler.post { updateUi(connected = true, device = device) }
-                log("Bağlandı: ${device.name ?: device.address}")
-                // fetch initial face list
-                sendAndReceive("LIST")?.let { response ->
-                    if (response.startsWith("OK ")) showFaces(response.removePrefix("OK "))
+                val input = s.inputStream.bufferedReader()
+                runOnUiThread {
+                    if (socket === s) { reader = input; send("LIST") }
                 }
             } catch (e: IOException) {
-                mainHandler.post {
-                    log("Bağlantı başarısız: ${e.message}", error = true)
-                    updateUi(connected = false)
-                }
+                runOnUiThread { drop(s, getString(R.string.connect_failed)) }
             }
         }
+    }
+
+    private fun send(cmd: String, busy: String = getString(R.string.busy)) {
+        val s = socket ?: return
+        val input = reader ?: return
+        busyText = busy
+        history.appendLine("> $cmd")
+        render()
+        io.execute {
+            val reply = try {
+                s.outputStream.write("$cmd\n".toByteArray())
+                input.readLine()
+            } catch (e: IOException) {
+                null
+            }
+            runOnUiThread { handle(s, cmd, reply) }
+        }
+    }
+
+    private fun handle(s: BluetoothSocket, cmd: String, reply: String?) {
+        if (socket !== s || isDestroyed) return
+        if (reply == null) return drop(s, getString(R.string.lost))
+        history.appendLine(reply)
+        busyText = null
+        if (!reply.startsWith("OK")) {
+            notify(getString(R.string.failed, reply.removePrefix("ERR ")))
+        } else if (cmd == "LIST") {
+            try { showFaces(reply.removePrefix("OK ")) }
+            catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
+        } else {
+            notify(getString(R.string.done))
+            if (listOf("DELETE", "RENAME", "ROLLBACK").any { cmd.startsWith(it) }) warnStale()
+            return send("LIST")
+        }
+        render()
+    }
+
+    /** Closing from the main thread also unblocks a pending connect or read. */
+    private fun close() {
+        try { socket?.close() } catch (_: IOException) {}
+        socket = null
+        reader = null
+        busyText = null
+        faces = emptyList()
     }
 
     private fun disconnect() {
-        workerHandler.post {
-            try { inReader?.close() } catch (_: Exception) {}
-            try { out?.close() } catch (_: Exception) {}
-            try { socket?.close() } catch (_: Exception) {}
-            inReader = null
-            out = null
-            socket = null
-        }
-        mainHandler.post { updateUi(connected = false) }
-        log("Bağlantı kesildi.")
+        close()
+        render()
     }
 
-    /** Send one command and return the single-line response (blocking). */
-    private fun sendAndReceive(cmd: String): String? {
-        return try {
-            out?.let { writer ->
-                writer.println(cmd)
-                writer.flush()
-                inReader?.readLine()
-            }
-        } catch (e: IOException) {
-            mainHandler.post {
-                log("İletişim hatası: ${e.message}", error = true)
-                updateUi(connected = false)
-            }
-            null
-        }
-    }
-
-    private fun runCommand(cmd: String) {
-        if (cmd.isBlank()) {
-            log("Boş komut gönderilemez.", error = true)
-            return
-        }
-        if (out == null || socket == null) {
-            log("Önce Pi ile bağlanın.", error = true)
-            return
-        }
-        log("Gönderildi: $cmd")
-        workerHandler.post {
-            val response = sendAndReceive(cmd) ?: return@post
-            mainHandler.post {
-                log("Yanıt: $response")
-                when {
-                    response.startsWith("OK ") -> {
-                        val payload = response.removePrefix("OK ")
-                        when {
-                            cmd.startsWith("LIST") -> showFaces(payload)
-                            cmd.startsWith("STATUS") -> {
-                                try {
-                                    val obj = org.json.JSONObject(payload)
-                                    val active = obj.getBoolean("service_active")
-                                    log("Durum: emo servis ${if (active) "çalışıyor" else "durduruldu"}")
-                                } catch (_: Exception) {}
-                            }
-                        }
-                    }
-                    response.startsWith("ERR ") -> log("Hata: ${response.removePrefix("ERR ")}", error = true)
-                    response == "BYE" -> { /* connection closed by peer */ }
-                    else -> log("Bilinmeyen yanıt: $response")
-                }
-            }
-        }
-    }
-
-    private fun confirmDelete(name: String, onConfirm: () -> Unit) {
-        AlertDialog.Builder(this)
-            .setTitle(getString(R.string.confirm_delete, name))
-            .setPositiveButton(getString(R.string.yes)) { _, _ -> onConfirm() }
-            .setNegativeButton(getString(R.string.no)) { _, _ -> }
-            .show()
+    private fun drop(s: BluetoothSocket, message: String) {
+        if (socket !== s || isDestroyed) return
+        disconnect()
+        notify(message)
     }
 }

@@ -1,254 +1,54 @@
-<?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:fillViewport="true">
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="16dp" android:paddingBottom="12dp"
+    android:fitsSystemWindows="true">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="vertical"
-        android:padding="16dp">
-
-        <!-- Bağlantı -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/status_disconnected"
-            android:textAppearance="?attr/textAppearanceHeadline6"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingTop="8dp"
-            android:paddingBottom="4dp">
-
-            <Button
-                android:id="@+id/btn_connect"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/connect" />
-
-            <Button
-                android:id="@+id/btn_disconnect"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:enabled="false"
-                android:text="@string/disconnect" />
-        </LinearLayout>
-
-        <TextView
-            android:id="@+id/tv_status"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:paddingTop="4dp"
-            android:textColor="@color/colorDisconnected" />
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="12dp"
-            android:background="@android:color/darker_gray" />
-
-        <!-- Yüz listesi -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Kayıtlı Yüzler"
-            android:textAppearance="?attr/textAppearanceSubtitle1"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal">
-
-            <ListView
-                android:id="@+id/list_faces"
-                android:layout_width="0dp"
-                android:layout_height="140dp"
-                android:layout_weight="1" />
-
-            <Button
-                android:id="@+id/btn_refresh"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="bottom"
-                android:text="@string/refresh" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="12dp"
-            android:background="@android:color/darker_gray" />
-
-        <!-- Yeni yüz ekle -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Yeni Yüz Kaydet"
-            android:textAppearance="?attr/textAppearanceSubtitle1"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingBottom="8dp">
-
-            <EditText
-                android:id="@+id/et_add_name"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="@string/hint_name"
-                android:inputType="textPersonName" />
-
-            <Button
-                android:id="@+id/btn_add"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/add_face" />
-        </LinearLayout>
-
-        <!-- Yeniden adlandır -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="İsim Değiştir"
-            android:textAppearance="?attr/textAppearanceSubtitle1"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingBottom="8dp">
-
-            <EditText
-                android:id="@+id/et_rename_old"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="@string/hint_old_name"
-                android:inputType="textPersonName" />
-
-            <EditText
-                android:id="@+id/et_rename_new"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="@string/hint_new_name"
-                android:inputType="textPersonName" />
-
-            <Button
-                android:id="@+id/btn_rename"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/rename_face" />
-        </LinearLayout>
-
-        <!-- Sil -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Yüz Sil"
-            android:textAppearance="?attr/textAppearanceSubtitle1"
-            android:textStyle="bold" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingBottom="8dp">
-
-            <EditText
-                android:id="@+id/et_delete_name"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:hint="@string/hint_name"
-                android:inputType="textPersonName" />
-
-            <Button
-                android:id="@+id/btn_delete"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="@string/delete_face" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="12dp"
-            android:background="@android:color/darker_gray" />
-
-        <!-- Toplu işlemler -->
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="horizontal"
-            android:paddingBottom="4dp">
-
-            <Button
-                android:id="@+id/btn_retrain"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/retrain" />
-
-            <Button
-                android:id="@+id/btn_voice"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/voice" />
-
-            <Button
-                android:id="@+id/btn_rollback"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/rollback" />
-        </LinearLayout>
-
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginVertical="12dp"
-            android:background="@android:color/darker_gray" />
-
-        <!-- Kayıt / günlük -->
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="Günlük"
-            android:textAppearance="?attr/textAppearanceSubtitle1"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/tv_log"
-            android:layout_width="match_parent"
-            android:layout_height="200dp"
-            android:background="@android:color/white"
-            android:padding="8dp"
-            android:scrollbars="vertical"
-            android:textAppearance="?android:attr/textAppearanceSmall"
-            android:textColor="@android:color/black" />
-
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:gravity="center"
-            android:text="EmoFace · Bluetooth RFCOMM · çevrimdışı Türkçe ses"
-            android:textAppearance="?attr/textAppearanceCaption"
-            android:textColor="@android:color/darker_gray" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:paddingTop="16dp" android:paddingBottom="8dp">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+            android:text="@string/title" android:textColor="@color/label" android:textSize="34sp"
+            android:textStyle="bold" android:accessibilityHeading="true" />
+        <Button android:id="@+id/btn_more" style="@style/Btn.Plain" android:layout_width="48dp"
+            android:layout_height="wrap_content" android:minWidth="48dp" android:text="•••"
+            android:contentDescription="@string/more" />
     </LinearLayout>
-</ScrollView>
+
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="@drawable/card" android:gravity="center_vertical"
+        android:paddingStart="16dp" android:paddingEnd="4dp" android:paddingVertical="4dp">
+        <View android:id="@+id/dot" android:layout_width="10dp" android:layout_height="10dp"
+            android:background="@drawable/dot" />
+        <TextView android:id="@+id/tv_status" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_marginStart="10dp" android:textColor="@color/label"
+            android:textSize="17sp" android:accessibilityLiveRegion="polite" />
+        <Button android:id="@+id/btn_connect" style="@style/Btn.Plain" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" />
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/busy" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:paddingTop="12dp" android:visibility="gone">
+        <ProgressBar android:layout_width="24dp" android:layout_height="24dp" />
+        <TextView android:id="@+id/tv_busy" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginStart="12dp" android:textColor="@color/secondary" android:textSize="15sp"
+            android:accessibilityLiveRegion="polite" />
+    </LinearLayout>
+
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:paddingHorizontal="16dp" android:paddingTop="24dp" android:paddingBottom="8dp"
+        android:text="@string/people" android:textColor="@color/secondary" android:textSize="13sp" />
+
+    <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <ListView android:id="@+id/list_faces" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:background="@drawable/card"
+            android:clipToOutline="true" android:divider="@color/separator" android:dividerHeight="1px" />
+        <TextView android:id="@+id/tv_empty" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center"
+            android:padding="24dp" android:textColor="@color/secondary" android:textSize="17sp" />
+    </FrameLayout>
+
+    <Button android:id="@+id/btn_add" style="@style/Btn" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="@string/add_face" />
+
+    <Button android:id="@+id/btn_restart" style="@style/Btn.Plain" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="@string/restart" />
+</LinearLayout>
