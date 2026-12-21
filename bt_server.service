@@ -1,12 +1,19 @@
 [Unit]
 Description=Bluetooth face management server (Android app)
-After=multi-user.target bluetooth.target
-Wants=bluetooth.target
+After=bluetooth.target bluetooth.service multi-user.target
+Wants=bluetooth.target bluetooth.service
 
 [Service]
 Type=simple
 User=pi
 WorkingDirectory=/home/pi/app
+# pybluez advertise_service requires the adapter to be UP + page scan + inquiry scan
+# (HCI_PSCAN/HCI_ISCAN), i.e. powered on and discoverable. Set that before start.
+# "+" runs these pre-steps as root; bluetoothctl needs privileges under systemd.
+ExecStartPre=+/usr/bin/bluetoothctl power on
+ExecStartPre=+/usr/bin/bluetoothctl discoverable-timeout 0
+ExecStartPre=+/usr/bin/bluetoothctl discoverable on
+ExecStartPre=+/usr/bin/bluetoothctl pairable on
 ExecStart=/home/pi/emo/bin/python -u /home/pi/app/bt_server.py
 Restart=on-failure
 RestartSec=10

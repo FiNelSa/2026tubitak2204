@@ -111,13 +111,19 @@ def serve():
     server_sock.listen(1)
     port = server_sock.getsockname()[1]
 
-    bluetooth.advertise_service(
-        server_sock, SERVICE_NAME,
-        service_id=SERVICE_UUID,
-        service_classes=[SERVICE_UUID, bluetooth.SERIAL_PORT_CLASS],
-        profiles=[bluetooth.SERIAL_PORT_PROFILE],
-        description=DESCRIPTION,
-    )
+    try:
+        bluetooth.advertise_service(
+            server_sock, SERVICE_NAME,
+            service_id=SERVICE_UUID,
+            service_classes=[SERVICE_UUID, bluetooth.SERIAL_PORT_CLASS],
+            profiles=[bluetooth.SERIAL_PORT_PROFILE],
+            description=DESCRIPTION,
+        )
+    except Exception as exc:
+        print(f"SDP reklami basarisiz: {exc}")
+        print("Adapter acik ve kesfedilebilir olmali:")
+        print("  bluetoothctl power on && bluetoothctl discoverable on && bluetoothctl pairable on")
+        raise
 
     print(f"EmoFace Bluetooth sunucu basladi, RFCOMM kanali {port}")
     print("Telefonu eşleştir (pair) ve bu servise baglan.")

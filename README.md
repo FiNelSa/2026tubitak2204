@@ -56,6 +56,8 @@ python3 bt_server.py
 ```
 Sunucu "EmoFace" olarak reklam yapar ve RFCOMM kanalını yazdırır. Android app bu servise bağlanır.
 
+`bt_server` için adapter **açık + keşfedilebilir** olmalıdır (pybluez `advertise_service` `HCI_PSCAN`+`HCI_ISCAN` ister; aksi halde `no advertisable device` hatası verir). `bt_server.service` bunu başlamadan önce kendisi ayarlar (`bluetoothctl power on / discoverable-timeout 0 / discoverable on / pairable on`); manuel bir şey yapmana gerek yok.
+
 Not: PyPI'daki `pybluez` ve `pybluez2` Python 3.11'de **derlenmez** (`pybluez` `use_2to3` kullanıyor; `pybluez2` sdist'inde `btmodule.h` eksik ve `Py_TYPE() = ...` 3.11'de derlenmiyor). Bu yüzden Debian'ın yamalı `python3-bluez` paketi (kaynak: pybluez 0.23-5.1, `python3.11.patch` içerir, arm64 için `_bluetooth.cpython-311-aarch64-linux-gnu.so` sağlar) kullanılır. Paket adı `python3-pybluez` değil, **`python3-bluez`**.
 Kurulumu doğrula:
 ```bash
