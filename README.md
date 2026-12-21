@@ -35,8 +35,13 @@ Pi 4'(de) yerleşik Bluetooth 5.0 vardır. Bağlantı **Bluetooth Classic (RFCOM
 
 ### Pi tarafı kurulumu
 ```bash
-sudo apt install bluetooth bluez libbluetooth-dev piper
-pip install pybluez edge-tts   # piper zaten apt'tan; pybluez PyPI'dan
+sudo apt install bluetooth bluez libbluetooth-dev python3-dev piper
+sudo systemctl enable --now bluetooth
+
+# pybluez2 = bakımlı PyBluez çatalı; API aynı (import bluetooth).
+# Eski "pybluez" Python 3.11+ ile KURULMAZ (use_2to3 kaldırıldı) — onu kullanma.
+/home/pi/emo/bin/pip install pybluez2 edge-tts
+
 # Pi'yi keşfedilebilir ve eşleştilebilir yap:
 bluetoothctl
   power on
@@ -49,7 +54,21 @@ Telefonla Pi'yi eşleştir (pair). Ardından sunucuyu çalıştır:
 ```bash
 python3 bt_server.py
 ```
-Sunucu "EmoFace" olarak reklam yapar ve RFCOMM kanalını yazdırır. Android app bu 서비se bağlanır.
+Sunucu "EmoFace" olarak reklam yapar ve RFCOMM kanalını yazdırır. Android app bu servise bağlanır.
+
+`pybluez2` kaynaktan derlenir (hazır wheel yok). Derleme hata verirse:
+```bash
+# 1) Başlıklar eksik olabilir
+sudo apt install python3-dev libbluetooth-dev
+# 2) İzolasyonu kapatıp tekrar dene
+/home/pi/emo/bin/pip install --no-build-isolation pybluez2
+# 3) Python 3.12+ ise pybluez2 derlenmez: venv'i 3.11 ile kur
+python3.11 -m venv /home/pi/emo
+```
+Kurulumu doğrula:
+```bash
+/home/pi/emo/bin/python -c "import bluetooth; print(bluetooth.__file__)"
+```
 
 ### Komut protokolü (satır bazlı, RFCOMM)
 `LIST` · `ENROLL <isim>` · `RENAME <eski> <yeni>` · `DELETE <isim>` · `RETRAIN` · `VOICE <isim>` · `STATUS` · `ROLLBACK [yedek]` · `QUIT`

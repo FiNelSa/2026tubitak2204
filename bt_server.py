@@ -34,7 +34,7 @@ try:
     import bluetooth  # PyBluez
 except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
     print(f"PyBluez yok / yuklenemedi: {exc}")
-    print("Pi'de kur:  sudo apt install bluetooth bluez libbluetooth-dev  &&  pip install pybluez")
+    print("Pi'de kur:  sudo apt install bluetooth bluez libbluetooth-dev  &&  pip install pybluez2")
     sys.exit(1)
 
 from face_mgmt import (
