@@ -16,7 +16,9 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
-from face_memory import BASE, DB, FaceMemory, capture, enroll_folder
+import cv2
+
+from face_memory import BASE, DB, FaceMemory, YUNET, capture
 from gen_voices import synth_single
 
 # Resolve paths locally so this module imports cleanly.
@@ -140,8 +142,21 @@ def enroll(name, photos=8):
 
     try:
         capture(name, count=photos)            # uses Pi camera
-        enroll_folder()                         # rebuild db from faces/
-        mem = FaceMemory()                      # reload db
+        # embed only the new photos; no full DB rebuild (enroll_folder re-embeds everyone)
+        folder = FACES_DIR / name
+        detector = cv2.FaceDetectorYN.create(str(YUNET), "", (320, 320), 0.8)
+        for path in sorted(folder.glob("*.jpg")):
+            img = cv2.imread(str(path))
+            if img is None:
+                continue
+            scale = min(1.0, 640 / max(img.shape[:2]))
+            img = cv2.resize(img, None, fx=scale, fy=scale)
+            detector.setInputSize((img.shape[1], img.shape[0]))
+            _, faces = detector.detect(img)
+            if faces is None or len(faces) != 1:
+                continue
+            mem.add(name, img, faces[0])
+        mem.save()
         ok, msg = synth_voice_offline(name)     # offline Turkish voice
         if not ok:
             # keep the face but report voice failure (non-fatal)

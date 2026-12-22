@@ -93,11 +93,10 @@ def main():
     for key, text in phrases.items():
         path = os.path.join(OUT_DIR, key + ".wav")
         try:
-            synth(text, path)
+            synth(text, path)   # synth_single() already post-processes
         except Exception as e:
             print(f"HATA ({key}): {e}")
             sys.exit(1)
-        post_process(path)
         print(f"ok: {key} -> {text}", flush=True)
     print("Bitti. Dene: aplay -q sounds/neutral.wav")
 
