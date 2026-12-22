@@ -16,7 +16,7 @@ import subprocess
 import sys
 import wave
 
-ENGINE = "edge"
+ENGINE = "piper"  # offline varsayılan; "edge" için: pip install edge-tts
 EDGE_VOICE = "tr-TR-EmelNeural"      # alternatif erkek ses: tr-TR-AhmetNeural
 EDGE_RATE = "-20%"                   # konuşma hızı: 0% normal, -30% daha yavaş, +10% daha hızlı
 PIPER_VOICE = "tr_TR-dfki-medium"

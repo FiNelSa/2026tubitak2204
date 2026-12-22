@@ -206,7 +206,12 @@ def init_emotion():
         except Exception as e:
             log(f"HSEmotion yüklenemedi ({e}); DeepFace'e dönülüyor")
             EMOTION_BACKEND = "deepface"
-    from deepface import DeepFace as _DF
+    try:
+        from deepface import DeepFace as _DF
+    except Exception as e:
+        raise RuntimeError(
+            "duygu motoru yok: hsemotion yüklenemedi ve deepface kurulu değil "
+            "(pip install -r requirements-deepface.txt)") from e
     DeepFace = _DF
     DeepFace.analyze(np.zeros((224, 224, 3), np.uint8), actions=["emotion"],
                      detector_backend="skip", enforce_detection=False,

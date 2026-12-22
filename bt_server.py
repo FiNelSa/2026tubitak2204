@@ -26,6 +26,7 @@ Pair the phone, then connect to this service.
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 import traceback
 from pathlib import Path
@@ -49,6 +50,16 @@ from face_mgmt import (
 SERVICE_NAME = "EmoFace"
 SERVICE_UUID = "944f5320-3b8a-11ee-be56-0242ac120002"
 DESCRIPTION = "Emo face management (Android app)"
+
+
+def _set_discoverable(on):
+    """Best-effort: hide the adapter while a client is connected (discoverability
+    is only needed for initial pairing); show it again when idle."""
+    try:
+        subprocess.run(["bluetoothctl", "discoverable", "on" if on else "off"],
+                       capture_output=True, timeout=5)
+    except Exception:
+        pass
 
 
 def _resp_ok(payload=""):
@@ -142,6 +153,7 @@ def serve():
         while True:
             client_sock, addr = server_sock.accept()
             print(f"Baglanti: {addr}")
+            _set_discoverable(False)
             try:
                 client_sock.settimeout(None)
                 buf = ""
@@ -169,6 +181,7 @@ def serve():
                     client_sock.close()
                 except Exception:
                     pass
+                _set_discoverable(True)
                 print("Baglanti kapatildi, yeni baglanti bekleniyor...")
     except KeyboardInterrupt:
         print("\nDurduruluyor...")

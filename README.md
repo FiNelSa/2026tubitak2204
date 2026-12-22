@@ -4,7 +4,7 @@ Kameradan yüz bulur (YuNet), duygusunu tahmin eder (HSEmotion veya DeepFace) ve
 
 ## İlk kurulum (Pi'de)
 ```bash
-git clone https://github.com/KULLANICI/REPO.git ~/app
+git clone https://github.com/FiNelSa/2026tubitak2204.git ~/app
 cd ~/app
 source ~/emo/bin/activate
 python gen_voices.py          # sounds/ klasörünü üretir
@@ -37,7 +37,7 @@ Pi 4'(de) yerleşik Bluetooth 5.0 vardır. Bağlantı **Bluetooth Classic (RFCOM
 ```bash
 sudo apt install bluetooth bluez python3-bluez piper
 sudo systemctl enable --now bluetooth
-/home/pi/emo/bin/pip install edge-tts
+# (ses offline Piper ile üretilir; edge-tts sadece gen_voices.py ENGINE="edge" için opsiyonel)
 
 # "import bluetooth" modülünü emo venv'ine görünür yap (venv sistem paketlerini görmez):
 cp -r /usr/lib/python3/dist-packages/bluetooth /home/pi/emo/lib/python3.11/site-packages/

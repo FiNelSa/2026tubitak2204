@@ -1,6 +1,7 @@
 # Pi'de: python3 -m venv --system-site-packages ~/emo && source ~/emo/bin/activate
-# Ayrıca apt: python3-opencv espeak-ng alsa-utils v4l-utils ffmpeg
+# Ayrıca apt: python3-opencv espeak-ng alsa-utils v4l-utils ffmpeg piper
 hsemotion-onnx
-edge-tts
-deepface
-tf-keras
+# Opsiyonel duygu yedeği (main.py EMOTION_BACKEND="deepface"):
+#   pip install -r requirements-deepface.txt
+# Opsiyonel Edge sesi (gen_voices.py ENGINE="edge"):
+#   pip install edge-tts

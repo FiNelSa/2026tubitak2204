@@ -3,6 +3,7 @@ package com.emoface.app
 import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,6 +11,8 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
 import android.view.View
@@ -22,6 +25,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.lifecycle.ViewModelProvider
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.os.LocaleListCompat
@@ -37,32 +41,59 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
-import java.util.UUID
-import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 
-private val SERVICE_UUID: UUID = UUID.fromString("944f5320-3b8a-11ee-be56-0242ac120002")
 private const val GITHUB_API = "https://api.github.com/repos/FiNelSa/2026tubitak2204"
 private val NAME_RULE = Regex("[\\p{L}\\p{N}_-]+")
-
-private data class Face(val name: String, val photos: Int, val hasVoice: Boolean)
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var ui: ActivityMainBinding
-    private val adapter by lazy { BluetoothAdapter.getDefaultAdapter() }
-    private val io = Executors.newSingleThreadExecutor()
-    private val history = StringBuilder()
+
+    // Connection/session state lives in the ViewModel so it survives activity
+    // recreation (rotation, language/dark-mode change); these delegates keep
+    // the existing call sites unchanged.
+    private val vm: MainViewModel by lazy { ViewModelProvider(this)[MainViewModel::class.java] }
+
+    @Suppress("DEPRECATION")
+    private val adapter: BluetoothAdapter? by lazy {
+        if (Build.VERSION.SDK_INT >= 31) {
+            (getSystemService(BluetoothManager::class.java))?.adapter
+        } else {
+            BluetoothAdapter.getDefaultAdapter()
+        }
+    }
+
+    private val io: ExecutorService get() = vm.bt.io
+    private val history: StringBuilder get() = vm.history
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var watchdog: Runnable? = null
+    private var progressDialog: androidx.appcompat.app.AlertDialog? = null
+    private var progressBar: android.widget.ProgressBar? = null
+    private var progressLabel: TextView? = null
 
     // Main-thread state. A non-null socket with a null reader means "connecting".
-    private var socket: BluetoothSocket? = null
-    private var reader: BufferedReader? = null
-    private var deviceName = ""
-    private var busyText: String? = null
-    private var faces = listOf<Face>()
-    private var updating = false
+    private var socket: BluetoothSocket?
+        get() = vm.bt.socket
+        set(value) { vm.bt.socket = value }
+    private var reader: BufferedReader?
+        get() = vm.bt.reader
+        set(value) { vm.bt.reader = value }
+    private var deviceName: String
+        get() = vm.bt.deviceName
+        set(value) { vm.bt.deviceName = value }
+    private var busyText: String?
+        get() = vm.busyText
+        set(value) { vm.busyText = value }
+    private var faces: List<Face>
+        get() = vm.faces
+        set(value) { vm.faces = value }
+    private var updating: Boolean
+        get() = vm.updating
+        set(value) { vm.updating = value }
 
     private val askPermission = registerForActivityResult(RequestPermission()) { granted ->
-        if (granted) pickDevice() else notify(getString(R.string.no_permission))
+        if (granted) connectLastOrPick() else notify(getString(R.string.no_permission))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,7 +106,7 @@ class MainActivity : AppCompatActivity() {
             else if (Build.VERSION.SDK_INT >= 31 &&
                 checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
             ) askPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
-            else pickDevice()
+            else connectLastOrPick()
         }
         ui.btnAdd.setOnClickListener {
             askName(R.string.add_face, R.string.start, getString(R.string.add_help), "") {
@@ -85,18 +116,17 @@ class MainActivity : AppCompatActivity() {
         ui.btnRestart.setOnClickListener { send("RESTART") }
         ui.btnMore.setOnClickListener { showMenu() }
         ui.listFaces.setOnItemClickListener { _, _, i, _ -> showPerson(faces[i]) }
+        if (faces.isNotEmpty()) bindFaces()  // retained across recreation
         render()
     }
 
-    override fun onDestroy() {
-        close()
-        io.shutdown()
-        super.onDestroy()
-    }
+    // No onDestroy cleanup: MainViewModel.onCleared() closes the socket and
+    // shuts the IO thread down when the activity truly finishes.
 
     // ---------------------------------------------------------------- UI
 
     private fun render() {
+        trimHistory()
         val connected = reader != null
         val idle = connected && busyText == null
         ui.tvStatus.text = when {
@@ -123,11 +153,15 @@ class MainActivity : AppCompatActivity() {
             val o = array.getJSONObject(it)
             Face(o.getString("name"), o.getInt("photos"), o.getBoolean("has_voice"))
         }
+        bindFaces()
+    }
+
+    private fun bindFaces() {
         ui.listFaces.adapter = object : ArrayAdapter<Face>(this, R.layout.list_item_face, R.id.name, faces) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val row = convertView ?: layoutInflater.inflate(R.layout.list_item_face, parent, false)
                 val face = faces[position]
-                row.findViewById<TextView>(R.id.avatar).text = face.name.take(1).uppercase(Locale("tr"))
+                row.findViewById<TextView>(R.id.avatar).text = face.name.take(1).uppercase(currentLocale())
                 row.findViewById<TextView>(R.id.name).text = face.name
                 row.findViewById<TextView>(R.id.detail).text = getString(
                     R.string.detail, face.photos,
@@ -182,15 +216,6 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun warnStale() {
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.warn_title)
-            .setMessage(R.string.warn_msg)
-            .setNegativeButton(R.string.later, null)
-            .setPositiveButton(R.string.restart) { _, _ -> send("RESTART") }
-            .show()
-    }
-
     private fun sheet(title: String, actions: List<Pair<Int, () -> Unit>>) {
         val dialog = BottomSheetDialog(this)
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -230,9 +255,18 @@ class MainActivity : AppCompatActivity() {
         actions += (if (isEnglish()) R.string.lang_tr else R.string.lang_en) to {
             setLanguage(if (isEnglish()) "tr" else "en")
         }
+        if (reader == null) {
+            actions += R.string.choose_device to { pickDeviceOrAsk() }
+        }
         actions += R.string.update_app to { checkUpdate() }
         actions += R.string.log to {
-            MaterialAlertDialogBuilder(this).setTitle(R.string.log).setMessage(history.toString())
+            val logView = TextView(this).apply {
+                text = history.toString()
+                setTextIsSelectable(true)
+                val pad = (20 * resources.displayMetrics.density).toInt()
+                setPadding(pad, 0, pad, 0)
+            }
+            MaterialAlertDialogBuilder(this).setTitle(R.string.log).setView(logView)
                 .setPositiveButton(R.string.close, null).show()
             Unit
         }
@@ -278,17 +312,79 @@ class MainActivity : AppCompatActivity() {
 
     private fun notify(message: String) {
         history.appendLine(message)
+        trimHistory()
         Snackbar.make(ui.root, message, Snackbar.LENGTH_LONG).setAnchorView(ui.btnAdd).show()
+    }
+
+    /** Keep the in-memory log bounded (last ~8 KB) for long sessions. */
+    private fun trimHistory() {
+        while (history.length > 8192) {
+            val idx = history.indexOf("\n")
+            if (idx < 0) break
+            history.delete(0, idx + 1)
+        }
+    }
+
+    private fun prefs() = getSharedPreferences("prefs", MODE_PRIVATE)
+
+    private fun pickDeviceOrAsk() {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) askPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+        else pickDevice()
+    }
+
+    /** Reconnect the last used device directly; fall back to the picker. */
+    private fun connectLastOrPick() {
+        val bt = adapter ?: return notify(getString(R.string.no_bt))
+        if (!bt.isEnabled) return notify(getString(R.string.bt_off))
+        val last = prefs().getString("last_bt_address", null)
+        val match = try {
+            bt.bondedDevices.firstOrNull { it.address == last }
+        } catch (e: SecurityException) {
+            null
+        }
+        if (match != null) connect(match) else pickDevice()
+    }
+
+    // ------------------------------------------------------------- Busy watchdog
+
+    /** If the Pi never replies, offer disconnect instead of spinning forever. */
+    private fun scheduleWatchdog(cmd: String) {
+        cancelWatchdog()
+        val timeoutMs = when {
+            cmd.startsWith("ENROLL") -> 150_000L
+            cmd.startsWith("VOICE") -> 90_000L
+            cmd.startsWith("WIFI_CONNECT") -> 60_000L
+            else -> 45_000L
+        }
+        val r = Runnable {
+            if (busyText != null && !isDestroyed) {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.busy_timeout_title)
+                    .setMessage(R.string.busy_timeout_msg)
+                    .setNegativeButton(R.string.later, null)
+                    .setPositiveButton(R.string.disconnect) { _, _ -> disconnect() }
+                    .show()
+            }
+        }
+        watchdog = r
+        mainHandler.postDelayed(r, timeoutMs)
+    }
+
+    private fun cancelWatchdog() {
+        watchdog?.let { mainHandler.removeCallbacks(it) }
+        watchdog = null
     }
 
     // ---------------------------------------------------------------- Language
 
-    private fun isEnglish(): Boolean {
-        @Suppress("DEPRECATION")
-        val lang = if (Build.VERSION.SDK_INT >= 24) resources.configuration.locales.get(0)?.language
-            else resources.configuration.locale?.language
-        return lang == "en"
-    }
+    @Suppress("DEPRECATION")
+    private fun currentLocale(): Locale =
+        if (Build.VERSION.SDK_INT >= 24) resources.configuration.locales.get(0) ?: Locale.ROOT
+        else resources.configuration.locale ?: Locale.ROOT
+
+    private fun isEnglish(): Boolean = currentLocale().language == "en"
 
     private fun setLanguage(tag: String) {
         AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
@@ -296,15 +392,18 @@ class MainActivity : AppCompatActivity() {
 
     // ---------------------------------------------------------------- App update
 
-    /** Checks the latest GitHub release (tag = "v" + versionCode), downloads its
-     *  APK in the background and hands it to Android's installer. No browser. */
+    /** Checks the latest GitHub release (tag = "v" + versionCode); if newer,
+     *  asks first (showing the release notes), then downloads its APK in the
+     *  background and hands it to Android's installer. No browser. */
     private fun checkUpdate() {
         if (updating) return
         updating = true
         notify(getString(R.string.update_busy))
         Thread {
-            var message: String
-            var apk: File? = null
+            var failMessage: String? = null
+            var confirmUrl: String? = null
+            var releaseName = ""
+            var releaseBody = ""
             try {
                 val conn = (URL("$GITHUB_API/releases/latest").openConnection() as HttpURLConnection).apply {
                     setRequestProperty("Accept", "application/vnd.github+json")
@@ -313,45 +412,121 @@ class MainActivity : AppCompatActivity() {
                     readTimeout = 15_000
                 }
                 when (conn.responseCode) {
-                    404 -> message = getString(R.string.update_no_release)
+                    404 -> failMessage = getString(R.string.update_no_release)
                     200 -> {
                         val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                        val latest = json.optString("tag_name").trimStart('v', 'V').toIntOrNull()
+                        val latest = AppUpdate.latestVersionCode(json.optString("tag_name"))
                         if (latest == null || latest <= currentVersionCode()) {
-                            message = getString(R.string.update_current)
+                            failMessage = getString(R.string.update_current)
                         } else {
                             val assets = json.getJSONArray("assets")
-                            var url: String? = null
-                            for (i in 0 until assets.length()) {
-                                val asset = assets.getJSONObject(i)
-                                if (asset.optString("name").endsWith(".apk")) {
-                                    url = asset.optString("browser_download_url")
-                                    break
-                                }
+                            val pairs = (0 until assets.length()).map {
+                                val asset = assets.getJSONObject(it)
+                                asset.optString("name") to asset.optString("browser_download_url")
                             }
-                            if (url.isNullOrEmpty()) message = getString(R.string.update_no_apk)
-                            else {
-                                apk = downloadApk(url)
-                                message = getString(R.string.update_install)
+                            val url = AppUpdate.findApkUrl(pairs)
+                            if (url.isNullOrEmpty()) {
+                                failMessage = getString(R.string.update_no_apk)
+                            } else {
+                                confirmUrl = url
+                                releaseName = json.optString("name").ifBlank { json.optString("tag_name") }
+                                releaseBody = json.optString("body").trim()
                             }
                         }
                     }
-                    else -> message = getString(R.string.update_failed, "HTTP ${conn.responseCode}")
+                    else -> failMessage = getString(R.string.update_failed, "HTTP ${conn.responseCode}")
                 }
                 conn.disconnect()
             } catch (e: Exception) {
-                message = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+                failMessage = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
             }
-            val downloaded = apk
+            val url = confirmUrl
+            val message = failMessage ?: getString(R.string.update_current)
             runOnUiThread {
-                if (isDestroyed) return@runOnUiThread
-                updating = false
-                if (downloaded != null) installApk(downloaded) else notify(message)
+                if (isDestroyed) {
+                    updating = false
+                    return@runOnUiThread
+                }
+                if (url != null) showUpdateConfirm(releaseName, releaseBody, url)
+                else {
+                    updating = false
+                    notify(message)
+                }
             }
         }.start()
     }
 
-    private fun downloadApk(url: String): File {
+    private fun showUpdateConfirm(name: String, body: String, url: String) {
+        val message = buildString {
+            append(getString(R.string.update_msg, name))
+            if (body.isNotEmpty()) append("\n\n").append(body)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.update_title)
+            .setMessage(message)
+            .setNegativeButton(R.string.cancel) { _, _ -> updating = false }
+            .setPositiveButton(R.string.update_now) { _, _ -> downloadAndInstall(url) }
+            .show()
+    }
+
+    private fun downloadAndInstall(url: String) {
+        showProgressDialog()
+        Thread {
+            var apk: File? = null
+            var errorMessage: String? = null
+            try {
+                apk = downloadApk(url) { percent ->
+                    runOnUiThread { updateProgress(percent) }
+                }
+            } catch (e: Exception) {
+                errorMessage = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+            }
+            val downloaded = apk
+            val error = errorMessage
+            runOnUiThread {
+                dismissProgressDialog()
+                updating = false
+                if (isDestroyed) return@runOnUiThread
+                if (downloaded != null) installApk(downloaded)
+                else notify(error ?: getString(R.string.update_failed, "unknown"))
+            }
+        }.start()
+    }
+
+    private fun showProgressDialog() {
+        val bar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+        }
+        val label = TextView(this).apply { setText(R.string.update_downloading) }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            setPadding(pad, 0, pad, 0)
+            addView(bar)
+            addView(label)
+        }
+        progressBar = bar
+        progressLabel = label
+        progressDialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.update_downloading)
+            .setView(box)
+            .setCancelable(false)
+            .show()
+    }
+
+    private fun updateProgress(percent: Int) {
+        progressBar?.progress = percent
+        progressLabel?.text = getString(R.string.update_progress, percent)
+    }
+
+    private fun dismissProgressDialog() {
+        progressDialog?.dismiss()
+        progressDialog = null
+        progressBar = null
+        progressLabel = null
+    }
+
+    private fun downloadApk(url: String, onProgress: (Int) -> Unit = {}): File {
         val conn = (URL(url).openConnection() as HttpURLConnection).apply {
             setRequestProperty("User-Agent", "EmoFace")
             connectTimeout = 15_000
@@ -361,10 +536,39 @@ class MainActivity : AppCompatActivity() {
             conn.disconnect()
             throw IOException("HTTP ${conn.responseCode}")
         }
+        val total = conn.contentLength
         val dir = File(cacheDir, "updates").apply { mkdirs() }
         val file = File(dir, "EmoFace-update.apk")
-        conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
-        conn.disconnect()
+        try {
+            conn.inputStream.use { input ->
+                file.outputStream().use { out ->
+                    val buf = ByteArray(8192)
+                    var readTotal = 0L
+                    var lastPct = -1
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        readTotal += n
+                        if (total > 0) {
+                            val pct = (readTotal * 100 / total).toInt()
+                            if (pct != lastPct) {
+                                lastPct = pct
+                                onProgress(pct)
+                            }
+                        }
+                    }
+                    if (total > 0 && readTotal != total.toLong()) {
+                        throw IOException("incomplete download")
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            file.delete()  // never hand a partial APK to the installer
+            throw e
+        } finally {
+            conn.disconnect()
+        }
         return file
     }
 
@@ -409,12 +613,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun connect(device: BluetoothDevice) {
         val s = try {
-            device.createRfcommSocketToServiceRecord(SERVICE_UUID)
+            vm.bt.newSocket(device)
         } catch (e: IOException) {
             return notify(getString(R.string.connect_failed))
         }
-        socket = s
         deviceName = device.name ?: device.address
+        prefs().edit().putString("last_bt_address", device.address).apply()
         render()
         io.execute {
             try {
@@ -424,7 +628,14 @@ class MainActivity : AppCompatActivity() {
                     if (socket === s) { reader = input; send("LIST") }
                 }
             } catch (e: IOException) {
-                runOnUiThread { drop(s, getString(R.string.connect_failed)) }
+                runOnUiThread {
+                    // Forget a device that no longer answers, so the next
+                    // Connect tap falls back to the picker.
+                    if (prefs().getString("last_bt_address", null) == device.address) {
+                        prefs().edit().remove("last_bt_address").apply()
+                    }
+                    drop(s, getString(R.string.connect_failed))
+                }
             }
         }
     }
@@ -434,6 +645,7 @@ class MainActivity : AppCompatActivity() {
         val input = reader ?: return
         busyText = busy
         history.appendLine("> ${cmd.substringBefore(' ')}")
+        scheduleWatchdog(cmd)
         render()
         io.execute {
             val reply = try {
@@ -448,6 +660,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun handle(s: BluetoothSocket, cmd: String, reply: String?) {
         if (socket !== s || isDestroyed) return
+        cancelWatchdog()
         if (reply == null) return drop(s, getString(R.string.lost))
         history.appendLine(reply)
         busyText = null
@@ -461,7 +674,6 @@ class MainActivity : AppCompatActivity() {
             catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
         } else {
             notify(getString(R.string.done))
-            if (listOf("DELETE", "RENAME", "ROLLBACK").any { cmd.startsWith(it) }) warnStale()
             return send("LIST")
         }
         render()
@@ -469,11 +681,10 @@ class MainActivity : AppCompatActivity() {
 
     /** Closing from the main thread also unblocks a pending connect or read. */
     private fun close() {
-        try { socket?.close() } catch (_: IOException) {}
-        socket = null
-        reader = null
+        vm.bt.close()
         busyText = null
         faces = emptyList()
+        cancelWatchdog()
     }
 
     private fun disconnect() {

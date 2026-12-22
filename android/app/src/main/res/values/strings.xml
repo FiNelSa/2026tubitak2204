@@ -42,8 +42,6 @@
     <string name="bt_off">Bluetooth’u açıp tekrar deneyin.</string>
     <string name="no_bt">Bu cihazda Bluetooth yok.</string>
     <string name="restart">Emo’yu Yeniden Başlat</string>
-    <string name="warn_title">Emo’yu kontrol edin</string>
-    <string name="warn_msg">Bilinen hata: Emo yeniden başlamazsa silinen veya adı değişen kişiyi eski haliyle tanımaya devam edebilir. Öyle olursa yeniden başlatın.</string>
     <string name="later">Sonra</string>
     <string name="wifi">Wi-Fi Ağına Bağla</string>
     <string name="wifi_current">Şu anki ağ: %1$s</string>
@@ -62,6 +60,13 @@
     <string name="update_no_apk">Sürümde APK bulunamadı</string>
     <string name="update_failed">Güncelleme denetlenemedi: %1$s</string>
     <string name="update_permission">Kuruluma izin vermek için ayarlar açılıyor… İzin verdikten sonra Güncelle’ye tekrar dokunun.</string>
+    <string name="update_title">Güncelleme var</string>
+    <string name="update_msg">Yeni sürüm: %1$s</string>
+    <string name="update_now">Şimdi Güncelle</string>
+    <string name="update_downloading">İndiriliyor…</string>
+    <string name="update_progress">İndiriliyor: %%%1$d</string>
+    <string name="busy_timeout_title">Yanıt alınamadı</string>
+    <string name="busy_timeout_msg">Pi yanıt vermedi. Bağlantıyı kesip tekrar deneyin?</string>
     <string name="lang_en">English</string>
     <string name="lang_tr">Türkçe</string>
 </resources>

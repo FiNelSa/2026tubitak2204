@@ -3,9 +3,13 @@ sounds/
 voices/
 *.onnx
 __pycache__/
+.pytest_cache/
 *.pyc
 .venv/
 faces/
 faces.json
 faces.tmp
 *.part
+# Generated graphify cache/state (graph.json/report/html stay tracked)
+graphify-out/cache/
+graphify-out/.graphify_*

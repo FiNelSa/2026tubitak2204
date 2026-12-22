@@ -1,0 +1,4 @@
+# Optional DeepFace emotion fallback (main.py EMOTION_BACKEND="deepface").
+# Heavy (TensorFlow); only needed if hsemotion-onnx cannot load.
+deepface
+tf-keras

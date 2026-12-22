@@ -42,8 +42,6 @@
     <string name="bt_off">Turn Bluetooth on and try again.</string>
     <string name="no_bt">This device has no Bluetooth.</string>
     <string name="restart">Restart Emo</string>
-    <string name="warn_title">Check Emo</string>
-    <string name="warn_msg">Known issue: if Emo does not restart, it may keep recognizing deleted or renamed faces. If so, restart it.</string>
     <string name="later">Later</string>
     <string name="wifi">Connect to Wi-Fi Network</string>
     <string name="wifi_current">Current network: %1$s</string>
@@ -62,6 +60,13 @@
     <string name="update_no_apk">No APK found in this release</string>
     <string name="update_failed">Could not check for updates: %1$s</string>
     <string name="update_permission">Opening settings to allow installation… After granting permission, tap Update again.</string>
+    <string name="update_title">Update available</string>
+    <string name="update_msg">New version: %1$s</string>
+    <string name="update_now">Update Now</string>
+    <string name="update_downloading">Downloading…</string>
+    <string name="update_progress">Downloading: %1$d%%</string>
+    <string name="busy_timeout_title">No response</string>
+    <string name="busy_timeout_msg">The Pi did not respond. Disconnect and try again?</string>
     <string name="lang_en">English</string>
     <string name="lang_tr">Türkçe</string>
 </resources>

@@ -37,6 +37,35 @@ class FaceMemory:
         download_models()
         self.rec = cv2.FaceRecognizerSF.create(str(SFACE), "")
         self.db = json.loads(DB.read_text("utf-8")) if DB.exists() else {}
+        self._db_stamp = self._stamp()
+
+    @staticmethod
+    def _stamp():
+        """(mtime_ns, size) of faces.json, or None if missing."""
+        try:
+            st = DB.stat()
+            return (st.st_mtime_ns, st.st_size)
+        except OSError:
+            return None
+
+    def reload_if_changed(self):
+        """Re-read faces.json if bt_server rewrote it (delete/rename/rollback).
+
+        The emo process otherwise keeps serving the startup snapshot, so a
+        deleted/renamed face keeps being recognized until restart. Returns
+        True if the db was refreshed; keeps the old db on read errors.
+        """
+        stamp = self._stamp()
+        if stamp == self._db_stamp:
+            return False
+        try:
+            data = json.loads(DB.read_text("utf-8")) if DB.exists() else {}
+        except (OSError, json.JSONDecodeError):
+            return False
+        self.db = data
+        self._db_stamp = stamp
+        print(f"faces.json yenilendi: {sorted(self.db)}", flush=True)
+        return True
 
     def embed(self, frame, face):
         aligned = self.rec.alignCrop(frame, face)
@@ -45,6 +74,7 @@ class FaceMemory:
 
     def identify(self, frame, face):
         """Return the best matching name, or None if unknown."""
+        self.reload_if_changed()
         v = self.embed(frame, face)
         best_name, best = None, THRESHOLD
         for name, vectors in self.db.items():
@@ -60,6 +90,7 @@ class FaceMemory:
         tmp = DB.with_suffix(".tmp")
         tmp.write_text(json.dumps(self.db, ensure_ascii=False), "utf-8")
         tmp.replace(DB)  # atomic: survives power loss mid-write
+        self._db_stamp = self._stamp()
 
     def names(self):
         """Sorted list of enrolled person names."""
