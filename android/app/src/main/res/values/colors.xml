@@ -1,5 +1,9 @@
 <resources>
-    <color name="bg">#F2F2F7</color>
+    <color name="bg">#F2F4FB</color>
+    <color name="bg_top">#F8F9FF</color>
+    <color name="bg_bottom">#E8ECF7</color>
+    <color name="glass">#DFFFFFFF</color>
+    <color name="glass_stroke">#BFFFFFFF</color>
     <color name="surface">#FFFFFF</color>
     <color name="label">#000000</color>
     <color name="secondary">#636366</color>
