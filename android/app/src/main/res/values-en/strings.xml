@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">EmoFace</string>
+    <string name="app_name">Sosyal Gözlük</string>
     <string name="title">Faces</string>
     <string name="people">REGISTERED PEOPLE</string>
     <string name="more">More actions</string>
@@ -10,7 +10,10 @@
     <string name="status_connected">Connected: %1$s</string>
     <string name="empty_off">Connect to the Pi to see people.</string>
     <string name="empty">No registered faces yet.\nAdd one below.</string>
-    <string name="detail">%1$d photos · %2$s</string>
+    <plurals name="detail">
+        <item quantity="one">%1$d photo · %2$s</item>
+        <item quantity="other">%1$d photos · %2$s</item>
+    </plurals>
     <string name="voice_yes">Voice ready</string>
     <string name="voice_no">No voice</string>
     <string name="add_face">Add Person</string>

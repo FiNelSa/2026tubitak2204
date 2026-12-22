@@ -163,8 +163,8 @@ class MainActivity : AppCompatActivity() {
                 val face = faces[position]
                 row.findViewById<TextView>(R.id.avatar).text = face.name.take(1).uppercase(currentLocale())
                 row.findViewById<TextView>(R.id.name).text = face.name
-                row.findViewById<TextView>(R.id.detail).text = getString(
-                    R.string.detail, face.photos,
+                row.findViewById<TextView>(R.id.detail).text = resources.getQuantityString(
+                    R.plurals.detail, face.photos, face.photos,
                     getString(if (face.hasVoice) R.string.voice_yes else R.string.voice_no))
                 return row
             }
@@ -602,6 +602,12 @@ class MainActivity : AppCompatActivity() {
     private fun pickDevice() {
         val bt = adapter ?: return notify(getString(R.string.no_bt))
         if (!bt.isEnabled) return notify(getString(R.string.bt_off))
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            return
+        }
         val paired = bt.bondedDevices.toList()
         if (paired.isEmpty()) return notify(getString(R.string.no_paired_devices))
         MaterialAlertDialogBuilder(this)
@@ -612,6 +618,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun connect(device: BluetoothDevice) {
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+            return
+        }
         val s = try {
             vm.bt.newSocket(device)
         } catch (e: IOException) {

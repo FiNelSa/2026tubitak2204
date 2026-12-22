@@ -20,7 +20,7 @@ a tiny line-oriented protocol:
     ERR <message>
 
 Run on the Pi:  python3 bt_server.py
-It advertises as "EmoFace" and prints the RFCOMM channel on startup.
+It advertises as "Sosyal Gözlük" and prints the RFCOMM channel on startup.
 Pair the phone, then connect to this service.
 """
 from __future__ import annotations
@@ -46,10 +46,10 @@ from face_mgmt import (
     synth_voice_offline, status, rollback, list_backups, restart,
 )
 
-# Fixed service UUID so the Android app can find "EmoFace" by UUID after pairing.
-SERVICE_NAME = "EmoFace"
+# Fixed service UUID so the Android app can find "Sosyal Gözlük" by UUID after pairing.
+SERVICE_NAME = "Sosyal Gözlük"
 SERVICE_UUID = "944f5320-3b8a-11ee-be56-0242ac120002"
-DESCRIPTION = "Emo face management (Android app)"
+DESCRIPTION = "Sosyal Gözlük — yüz yönetimi (Android uygulaması)"
 
 
 def _set_discoverable(on):
@@ -145,7 +145,7 @@ def serve():
         print("  bluetoothctl power on && bluetoothctl discoverable on && bluetoothctl pairable on")
         raise
 
-    print(f"EmoFace Bluetooth sunucu basladi, RFCOMM kanali {port}")
+    print(f"Sosyal Gözlük Bluetooth sunucu basladi, RFCOMM kanali {port}")
     print("Telefonu eşleştir (pair) ve bu servise baglan.")
     print("Durdurmak icin Ctrl+C")
 

@@ -54,7 +54,7 @@ Telefonla Pi'yi eşleştir (pair). Ardından sunucuyu çalıştır:
 ```bash
 python3 bt_server.py
 ```
-Sunucu "EmoFace" olarak reklam yapar ve RFCOMM kanalını yazdırır. Android app bu servise bağlanır.
+Sunucu "Sosyal Gözlük" olarak reklam yapar ve RFCOMM kanalını yazdırır. Android app bu servise bağlanır.
 
 `bt_server` için adapter **açık + keşfedilebilir** olmalıdır (pybluez `advertise_service` `HCI_PSCAN`+`HCI_ISCAN` ister; aksi halde `no advertisable device` hatası verir). `bt_server.service` bunu başlamadan önce kendisi ayarlar (`bluetoothctl power on / discoverable-timeout 0 / discoverable on / pairable on`); manuel bir şey yapmana gerek yok.
 

@@ -30,7 +30,7 @@
 
         <!-- Per-app language storage for Android < 13 (AppCompat). -->
         <service
-            android:name="androidx.appcompat.app.AppCompatLocaleService"
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
             android:exported="false">
             <meta-data
                 android:name="autoStoreLocales"

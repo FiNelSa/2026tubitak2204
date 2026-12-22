@@ -1,7 +1,9 @@
 package com.emoface.app
 
+import android.Manifest
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import androidx.annotation.RequiresPermission
 import androidx.lifecycle.ViewModel
 import java.io.BufferedReader
 import java.io.IOException
@@ -9,7 +11,7 @@ import java.util.UUID
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-// Fixed service UUID so the app can find "EmoFace" by UUID after pairing.
+// Fixed service UUID so the app can find "Sosyal Gözlük" by UUID after pairing.
 internal val SERVICE_UUID: UUID = UUID.fromString("944f5320-3b8a-11ee-be56-0242ac120002")
 
 data class Face(val name: String, val photos: Int, val hasVoice: Boolean)
@@ -27,7 +29,9 @@ class BtClient {
 
     val io: ExecutorService = Executors.newSingleThreadExecutor()
 
-    /** Create a socket for [device], dropping any previous connection first. */
+    /** Create a socket for [device], dropping any previous connection first.
+     *  Callers must already hold BLUETOOTH_CONNECT (checked in MainActivity). */
+    @RequiresPermission(Manifest.permission.BLUETOOTH_CONNECT)
     fun newSocket(device: BluetoothDevice): BluetoothSocket {
         close()
         val s = device.createRfcommSocketToServiceRecord(SERVICE_UUID)

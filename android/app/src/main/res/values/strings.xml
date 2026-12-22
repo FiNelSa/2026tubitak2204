@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">EmoFace</string>
+    <string name="app_name">Sosyal Gözlük</string>
     <string name="title">Yüzler</string>
     <string name="people">KAYITLI KİŞİLER</string>
     <string name="more">Diğer işlemler</string>
@@ -10,7 +10,9 @@
     <string name="status_connected">Bağlı: %1$s</string>
     <string name="empty_off">Kişileri görmek için Pi’ye bağlanın.</string>
     <string name="empty">Henüz kayıtlı yüz yok.\nAşağıdan bir kişi ekleyin.</string>
-    <string name="detail">%1$d fotoğraf · %2$s</string>
+    <plurals name="detail">
+        <item quantity="other">%1$d fotoğraf · %2$s</item>
+    </plurals>
     <string name="voice_yes">Ses hazır</string>
     <string name="voice_no">Ses yok</string>
     <string name="add_face">Kişi Ekle</string>
