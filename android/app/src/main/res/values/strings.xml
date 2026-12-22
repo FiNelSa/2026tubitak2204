@@ -54,4 +54,14 @@
     <string name="wifi_join">Bağlan</string>
     <string name="busy_scan">Ağlar taranıyor…</string>
     <string name="busy_wifi">Wi-Fi’ye bağlanılıyor… (en fazla 30 sn)</string>
+    <string name="update_app">Uygulamayı Güncelle</string>
+    <string name="update_busy">Güncelleniyor…</string>
+    <string name="update_current">Uygulama güncel</string>
+    <string name="update_install">Güncelleme indirildi; kurulum ekranı açılıyor…</string>
+    <string name="update_no_release">Henüz yayınlanmış güncelleme yok</string>
+    <string name="update_no_apk">Sürümde APK bulunamadı</string>
+    <string name="update_failed">Güncelleme denetlenemedi: %1$s</string>
+    <string name="update_permission">Kuruluma izin vermek için ayarlar açılıyor… İzin verdikten sonra Güncelle’ye tekrar dokunun.</string>
+    <string name="lang_en">English</string>
+    <string name="lang_tr">Türkçe</string>
 </resources>

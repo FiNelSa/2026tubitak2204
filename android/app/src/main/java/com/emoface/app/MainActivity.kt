@@ -4,10 +4,13 @@ import android.Manifest
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -18,7 +21,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.core.os.LocaleListCompat
 import com.emoface.app.databinding.ActivityMainBinding
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
@@ -26,12 +32,16 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.File
 import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
 
 private val SERVICE_UUID: UUID = UUID.fromString("944f5320-3b8a-11ee-be56-0242ac120002")
+private const val GITHUB_API = "https://api.github.com/repos/FiNelSa/2026tubitak2204"
 private val NAME_RULE = Regex("[\\p{L}\\p{N}_-]+")
 
 private data class Face(val name: String, val photos: Int, val hasVoice: Boolean)
@@ -49,6 +59,7 @@ class MainActivity : AppCompatActivity() {
     private var deviceName = ""
     private var busyText: String? = null
     private var faces = listOf<Face>()
+    private var updating = false
 
     private val askPermission = registerForActivityResult(RequestPermission()) { granted ->
         if (granted) pickDevice() else notify(getString(R.string.no_permission))
@@ -216,6 +227,10 @@ class MainActivity : AppCompatActivity() {
             actions += R.string.retrain to { send("RETRAIN") }
             actions += R.string.rollback to { send("ROLLBACK") }
         }
+        actions += (if (isEnglish()) R.string.lang_tr else R.string.lang_en) to {
+            setLanguage(if (isEnglish()) "tr" else "en")
+        }
+        actions += R.string.update_app to { checkUpdate() }
         actions += R.string.log to {
             MaterialAlertDialogBuilder(this).setTitle(R.string.log).setMessage(history.toString())
                 .setPositiveButton(R.string.close, null).show()
@@ -264,6 +279,118 @@ class MainActivity : AppCompatActivity() {
     private fun notify(message: String) {
         history.appendLine(message)
         Snackbar.make(ui.root, message, Snackbar.LENGTH_LONG).setAnchorView(ui.btnAdd).show()
+    }
+
+    // ---------------------------------------------------------------- Language
+
+    private fun isEnglish(): Boolean {
+        @Suppress("DEPRECATION")
+        val lang = if (Build.VERSION.SDK_INT >= 24) resources.configuration.locales.get(0)?.language
+            else resources.configuration.locale?.language
+        return lang == "en"
+    }
+
+    private fun setLanguage(tag: String) {
+        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+    }
+
+    // ---------------------------------------------------------------- App update
+
+    /** Checks the latest GitHub release (tag = "v" + versionCode), downloads its
+     *  APK in the background and hands it to Android's installer. No browser. */
+    private fun checkUpdate() {
+        if (updating) return
+        updating = true
+        notify(getString(R.string.update_busy))
+        Thread {
+            var message: String
+            var apk: File? = null
+            try {
+                val conn = (URL("$GITHUB_API/releases/latest").openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "EmoFace")
+                    connectTimeout = 15_000
+                    readTimeout = 15_000
+                }
+                when (conn.responseCode) {
+                    404 -> message = getString(R.string.update_no_release)
+                    200 -> {
+                        val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                        val latest = json.optString("tag_name").trimStart('v', 'V').toIntOrNull()
+                        if (latest == null || latest <= currentVersionCode()) {
+                            message = getString(R.string.update_current)
+                        } else {
+                            val assets = json.getJSONArray("assets")
+                            var url: String? = null
+                            for (i in 0 until assets.length()) {
+                                val asset = assets.getJSONObject(i)
+                                if (asset.optString("name").endsWith(".apk")) {
+                                    url = asset.optString("browser_download_url")
+                                    break
+                                }
+                            }
+                            if (url.isNullOrEmpty()) message = getString(R.string.update_no_apk)
+                            else {
+                                apk = downloadApk(url)
+                                message = getString(R.string.update_install)
+                            }
+                        }
+                    }
+                    else -> message = getString(R.string.update_failed, "HTTP ${conn.responseCode}")
+                }
+                conn.disconnect()
+            } catch (e: Exception) {
+                message = getString(R.string.update_failed, e.message ?: e.javaClass.simpleName)
+            }
+            val downloaded = apk
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                updating = false
+                if (downloaded != null) installApk(downloaded) else notify(message)
+            }
+        }.start()
+    }
+
+    private fun downloadApk(url: String): File {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            setRequestProperty("User-Agent", "EmoFace")
+            connectTimeout = 15_000
+            readTimeout = 60_000
+        }
+        if (conn.responseCode != 200) {
+            conn.disconnect()
+            throw IOException("HTTP ${conn.responseCode}")
+        }
+        val dir = File(cacheDir, "updates").apply { mkdirs() }
+        val file = File(dir, "EmoFace-update.apk")
+        conn.inputStream.use { input -> file.outputStream().use { input.copyTo(it) } }
+        conn.disconnect()
+        return file
+    }
+
+    private fun installApk(file: File) {
+        if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+            notify(getString(R.string.update_permission))
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+            notify(getString(R.string.update_install))
+        } catch (e: Exception) {
+            notify(getString(R.string.update_failed, e.message ?: e.javaClass.simpleName))
+        }
+    }
+
+    private fun currentVersionCode(): Int {
+        val info = packageManager.getPackageInfo(packageName, 0)
+        return if (Build.VERSION.SDK_INT >= 28) info.longVersionCode.toInt() else info.versionCode
     }
 
     // ---------------------------------------------------------------- Bluetooth
