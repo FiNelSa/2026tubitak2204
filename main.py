@@ -384,13 +384,14 @@ def _draw_label(img, text, x, y):
         if font is None:
             font = ImageFont.load_default()
         tw = d.textlength(text, font=font)
-        y0 = max(0, y - 34)
+        y0 = y - 34 if y >= 40 else y + 2   # üste yakınsa kutunun içine çiz
         d.rectangle([x, y0, x + tw + 12, y0 + 34], fill=(0, 0, 0))
         d.text((x + 6, y0 + 4), text, font=font, fill=(255, 255, 255))
         return cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
     except Exception:
         folded = text.encode("ascii", "replace").decode("ascii").replace("?", "")
-        cv2.putText(img, folded, (x, max(20, y - 8)), cv2.FONT_HERSHEY_SIMPLEX,
+        ty = y - 8 if y >= 28 else y + 24
+        cv2.putText(img, folded, (x, ty), cv2.FONT_HERSHEY_SIMPLEX,
                     0.7, (0, 200, 0), 2)
         return img
 

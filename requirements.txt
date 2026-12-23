@@ -3,5 +3,7 @@
 hsemotion-onnx
 # Ses üretimi (Wi-Fi/internet gerekir; Edge nöral Türkçe ses):
 edge-tts
+# Kamera akışı etiketi (Türkçe karakterli metin çizimi):
+Pillow
 # Opsiyonel duygu yedeği (main.py EMOTION_BACKEND="deepface"):
 #   pip install -r requirements-deepface.txt
