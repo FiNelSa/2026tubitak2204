@@ -22,7 +22,7 @@
     <string name="bad_name">Letters, numbers, - and _ only (no spaces).</string>
     <string name="start">Start Capture</string>
     <string name="rename_face">Rename Face</string>
-    <string name="voice">Regenerate Voice</string>
+    <string name="voice">Regenerate Voice (Wi-Fi required)</string>
     <string name="delete_face">Delete</string>
     <string name="save">Save</string>
     <string name="cancel">Cancel</string>

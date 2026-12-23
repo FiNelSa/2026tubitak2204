@@ -1,6 +1,6 @@
 """Face-management operations reachable remotely (Bluetooth/Android app).
 
-Runs on the Pi. Wraps FaceMemory + camera capture + offline voice synthesis
+Runs on the Pi. Wraps FaceMemory + camera capture + online (Wi-Fi) voice synthesis
 so an Android app can add/list/rename/delete/retrain saved faces over a
 Bluetooth serial link without touching a terminal.
 
@@ -110,10 +110,10 @@ def rollback(backup_name=None):
 
 # --------------------------------------------------------------------------- voice
 
-def synth_voice_offline(name):
-    """Generate sounds/<name>.wav offline with Piper (Turkish). Returns (ok, msg)."""
+def synth_voice_online(name):
+    """Generate sounds/<name>.wav online (Edge TTS, Wi-Fi gerekir). Returns (ok, msg)."""
     try:
-        synth_single(name, engine="piper")
+        synth_single(name)
         return True, f"voice ready -> sounds/{name}.wav"
     except Exception as e:
         return False, f"ses olusturulamadi: {e}"
@@ -157,7 +157,7 @@ def enroll(name, photos=8):
                 continue
             mem.add(name, img, faces[0])
         mem.save()
-        ok, msg = synth_voice_offline(name)     # offline Turkish voice
+        ok, msg = synth_voice_online(name)     # online Turkish voice (Wi-Fi gerekir)
         if not ok:
             # keep the face but report voice failure (non-fatal)
             pass
@@ -183,8 +183,8 @@ def rename_face(old_name, new_name):
             service_start()
         if not ok:
             return False, "isim degistirilemedi"
-        # regenerate voice for the new name (offline)
-        synth_voice_offline(new_name)
+        # regenerate voice for the new name (online; Wi-Fi yoksa eski ses dosyası kalır)
+        synth_voice_online(new_name)
         return True, f"{old_name} -> {new_name}"
     except Exception as e:
         if was_active:

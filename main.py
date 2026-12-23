@@ -5,7 +5,7 @@ Akış: her PERIOD saniyede bir her kameradan taze kare al -> yüz bul ->
 en büyük yüzü kırp -> duygu olasılıkları -> zamanla yumuşat (EMA) ->
 yeni duygu CONFIRM_N tarama üst üste çıkarsa hazır WAV dosyasını çal.
 Duygu motoru: "hsemotion" (daha doğru, hafif) veya "deepface".
-Ses dosyaları gen_voices.py ile bir kez üretilir (sounds/ klasörü).
+Ses dosyaları gen_voices.py ile Wi-Fi üzerinden (Edge TTS) üretilir (sounds/ klasörü).
 """
 import os
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
@@ -38,18 +38,12 @@ WAKE_LEAD = 0.8           # sn, ses kartı uyansın diye baştaki hışırtı (h
 WORD_GAP = 0.15           # sn, isim ile duygu arası
 SPEAK_GAP = 2.5           # iki konuşma arası minimum süre (sn)
 BIAS = {}                 # duygu ağırlıkları, ör. {"neutral": 1.3, "sad": 0.8}; log'a bakıp ayarla
-ANNOUNCE_CAM = False      # True: sadece wav yoksa espeak ile "Kamera 1, mutlu"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(HERE, "face_detection_yunet_2023mar.onnx")
 MODEL_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/"
              "face_detection_yunet/face_detection_yunet_2023mar.onnx")
 SOUND_DIR = os.path.join(HERE, "sounds")
-
-TEXT = {"happy": "mutlu", "sad": "üzgün", "angry": "kızgın",
-        "surprise": "şaşkın", "fear": "korkmuş",
-        "disgust": "tiksinmiş", "neutral": "normal",
-        "hazir": "Hazır", "kapaniyor": "Kapanıyor"}
 
 # HSEmotion 8 sınıf sırası ve bizim anahtarlarımız (Contempt kullanılmıyor)
 HSE_CLASSES = ["Anger", "Contempt", "Disgust", "Fear",
@@ -81,6 +75,7 @@ def log(*a):
 # ---------------- Ses ----------------
 _speaker = None
 _last_speak_t = 0.0
+_warned_missing_wav = False
 
 
 def _join_wavs(paths, out="/tmp/emo_say.wav"):
@@ -109,23 +104,27 @@ def _join_wavs(paths, out="/tmp/emo_say.wav"):
 
 
 def _play_cmd(*keys):
-    """Hazır WAV'lar varsa aplay, yoksa espeak-ng (yedek)."""
+    """Hazır WAV'lar varsa aplay; yoksa None (ses yok, çevrimdışı yedek yok)."""
     wavs = [os.path.join(SOUND_DIR, k + ".wav") for k in keys]
     if all(os.path.exists(w) for w in wavs):
         return ["aplay", "-q", _join_wavs(wavs)]
-    words = [TEXT.get(k, k.removeprefix("name_")) for k in keys]
-    return ["espeak-ng", "-v", "tr", ", ".join(words)]
+    return None
 
 
 def speak(*keys):
     """Önceki konuşma bitmediyse veya aralık dolmadıysa konuşmaz. True: çalındı."""
-    global _speaker, _last_speak_t
+    global _speaker, _last_speak_t, _warned_missing_wav
     if _speaker is not None and _speaker.poll() is None:
         return False
     if time.time() - _last_speak_t < SPEAK_GAP:
         return False
-    _speaker = subprocess.Popen(_play_cmd(*keys),
-                                stdout=subprocess.DEVNULL,
+    cmd = _play_cmd(*keys)
+    if cmd is None:
+        if not _warned_missing_wav:
+            _warned_missing_wav = True
+            log(f"UYARI: ses dosyası yok {keys}; Wi-Fi ile `python gen_voices.py` çalıştırın.")
+        return False
+    _speaker = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL)
     _last_speak_t = time.time()
     return True
@@ -133,8 +132,11 @@ def speak(*keys):
 
 def say_blocking(key, timeout=8):
     """Bitene kadar bekler (açılış/kapanış bildirimi için)."""
+    cmd = _play_cmd(key)
+    if cmd is None:
+        return
     try:
-        subprocess.run(_play_cmd(key), timeout=timeout,
+        subprocess.run(cmd, timeout=timeout,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception:
         pass
@@ -335,8 +337,8 @@ def main():
         urllib.request.urlretrieve(MODEL_URL, MODEL)
 
     if not os.path.isdir(SOUND_DIR):
-        log("UYARI: sounds/ klasörü yok, espeak-ng kullanılacak. "
-            "Daha iyi ses için: python gen_voices.py")
+        log("UYARI: sounds/ klasörü yok, ses çalınmayacak. "
+            "Wi-Fi ile: python gen_voices.py")
 
     det = cv2.FaceDetectorYN.create(MODEL, "", (DETECT_W, 540), SCORE_THR)
 

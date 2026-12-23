@@ -7,7 +7,7 @@ Kameradan yüz bulur (YuNet), duygusunu tahmin eder (HSEmotion veya DeepFace) ve
 git clone https://github.com/FiNelSa/2026tubitak2204.git ~/app
 cd ~/app
 source ~/emo/bin/activate
-python gen_voices.py          # sounds/ klasörünü üretir
+python gen_voices.py          # sounds/ klasörünü üretir (Wi-Fi gerekir)
 sudo cp emo.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now emo
@@ -21,12 +21,12 @@ ssh pi@emo.local "bash ~/app/update.sh"
 ```
 
 ## Dosyalar
-- `main.py` ana program, `gen_voices.py` ses dosyası üretici
+- `main.py` ana program, `gen_voices.py` ses dosyası üretici (Wi-Fi ile, Edge TTS)
 - `face_memory.py` yüz tanıma belleği (SFace embedding + faces.json)
 - `face_mgmt.py` uzaktan yüz yönetimi (ekle/sil/değiştir/yeniden eğit/ses)
 - `bt_server.py` Bluetooth RFCOMM sunucu (Android app ile iletişim)
 - `emo.service` systemd servisi, `update.sh` GitHub'dan çekip yeniden başlatır
-- `sounds/`, `voices/`, `*.onnx` repoda yok, Pi'de üretilir/indirilir
+- `sounds/`, `*.onnx` repoda yok, Pi'de üretilir/indirilir
 - `android/` Kotlin Android uygulaması (Bluetooth üzerinden yüz yönetimi)
 
 ## Bluetooth üzerinden kayıtlı yüzleri yönetmek (Android app)
@@ -35,9 +35,9 @@ Pi 4'(de) yerleşik Bluetooth 5.0 vardır. Bağlantı **Bluetooth Classic (RFCOM
 
 ### Pi tarafı kurulumu
 ```bash
-sudo apt install bluetooth bluez python3-bluez piper
+sudo apt install bluetooth bluez python3-bluez
 sudo systemctl enable --now bluetooth
-# (ses offline Piper ile üretilir; edge-tts sadece gen_voices.py ENGINE="edge" için opsiyonel)
+# (ses Wi-Fi ile Edge TTS ile üretilir: pip install edge-tts + ffmpeg)
 
 # "import bluetooth" modülünü emo venv'ine görünür yap (venv sistem paketlerini görmez):
 cp -r /usr/lib/python3/dist-packages/bluetooth /home/pi/emo/lib/python3.11/site-packages/
@@ -77,7 +77,7 @@ Kotlin, tek `MainActivity`. Bağlı olduğunda:
 - yeni yüz ekle (ENROLL — Pi kamerasıyla fotoğraf çekilir, SFace embedding'e dönüştürülür, `faces.json` güncellenir)
 - yeniden adlandır (RENAME), sil (DELETE)
 - yeniden eğit (RETRAIN — emo servisi yeniden başlatılır, yeni yüz algılanmaya başlar)
-- offline Türkçe ses oluştur (VOICE — Piper, internet gerektirmez)
+- Türkçe sesi yeniden oluştur (VOICE — Edge TTS; Pi'nin Wi-Fi ile internete bağlı olması gerekir)
 - son yedeğe geri al (ROLLBACK)
 
 Her işlemden önce `faces.json` (ve `faces/`) `backups/` klasörüne yedeklenir; hata olursa `ROLLBACK` ile geri dönebilirsiniz.
@@ -85,8 +85,8 @@ Her işlemden önce `faces.json` (ve `faces/`) `backups/` klasörüne yedeklenir
 ### Kamera çakışması
 `main.py` (emo) kamera açtığı sürece `ENROLL` kamera erişimi gerekir; işlem sırasında emo servisi durdurulur ve işlem bitince yeniden başlatılır (sizin "kendi kendini yeniden başlattığı" davranışla uyumlu).
 
-### Çevrimdışı Türkçe ses
-Yeni bir isim eklendiğinde `sounds/<isim>.wav` **Piper** (`tr_TR-dfki-medium`) ile çevrimdışı üretilir. `edge-tts` (internet gerektiren) kullanılmaz. `sounds/` zaten `.gitignore`'da.
+### Türkçe ses (Wi-Fi ile çevrimiçi üretilir)
+Yeni bir isim eklendiğinde `sounds/<isim>.wav`, Microsoft Edge nöral Türkçe sesiyle (`tr-TR-EmelNeural`, edge-tts) **çevrimiçi** üretilir; bu yüzden Pi'nin Wi-Fi ile internete bağlı olması gerekir (uygulamadaki Wi-Fi menüsünden bağlanın). İnternet yoksa ses üretimi hata verir, yüz kaydı yine de tamamlanır. Çevrimdışı ses motoru (Piper/espeak) yoktur: `sounds/`'ta hazır WAV yoksa hiçbir şey söylenmez. Üretilen WAV'lar sonrasında çevrimdışı çalınır. `sounds/` zaten `.gitignore`'da.
 
 ### APK derleme
 Android SDK gerekli. `android/` klasörü bir Gradle projesidir:

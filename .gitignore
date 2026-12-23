@@ -1,6 +1,5 @@
 # Pi'de üretilen/indirilen dosyalar
 sounds/
-voices/
 *.onnx
 __pycache__/
 .pytest_cache/
