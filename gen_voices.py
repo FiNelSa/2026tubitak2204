@@ -82,8 +82,8 @@ def post_process(path):
 
 
 def synth_single(name):
-    """Synthesize one `sounds/<name>.wav` online (Wi-Fi gerekir)."""
-    path = os.path.join(OUT_DIR, f"{name}.wav")
+    """Synthesize one `sounds/name_<name>.wav` online (Wi-Fi gerekir)."""
+    path = os.path.join(OUT_DIR, f"name_{name}.wav")
     os.makedirs(OUT_DIR, exist_ok=True)
     synth_edge(name, path)
     post_process(path)

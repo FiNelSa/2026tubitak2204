@@ -111,10 +111,10 @@ def rollback(backup_name=None):
 # --------------------------------------------------------------------------- voice
 
 def synth_voice_online(name):
-    """Generate sounds/<name>.wav online (Edge TTS, Wi-Fi gerekir). Returns (ok, msg)."""
+    """Generate sounds/name_<name>.wav online (Edge TTS, Wi-Fi gerekir). Returns (ok, msg)."""
     try:
         synth_single(name)
-        return True, f"voice ready -> sounds/{name}.wav"
+        return True, f"voice ready -> sounds/name_{name}.wav"
     except Exception as e:
         return False, f"ses olusturulamadi: {e}"
 

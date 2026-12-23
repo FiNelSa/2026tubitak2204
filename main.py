@@ -83,8 +83,13 @@ def _join_wavs(paths, out="/tmp/emo_say.wav"):
     parts, rate = [], None
     for p in paths:
         with wave.open(p, "rb") as w:
-            rate = w.getframerate()
+            r = w.getframerate()
             a = np.frombuffer(w.readframes(w.getnframes()), np.int16)
+        if rate is None:
+            rate = r
+        elif r != rate and a.size:  # karışık hızlarda dosyaları ilk hıza yeniden örnekle
+            a = np.interp(np.linspace(0, a.size - 1, int(a.size * rate / r)),
+                          np.arange(a.size), a).astype(np.int16)
         loud = np.flatnonzero(np.abs(a.astype(np.int32)) > 150)
         if loud.size:
             pad = int(rate * 0.04)

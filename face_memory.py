@@ -105,7 +105,7 @@ class FaceMemory:
             out.append({
                 "name": name,
                 "photos": len(v),
-                "has_voice": (sounds / f"{name}.wav").exists(),
+                "has_voice": (sounds / f"name_{name}.wav").exists(),
             })
         return out
 
@@ -116,7 +116,7 @@ class FaceMemory:
         if folder.exists():
             import shutil
             shutil.rmtree(folder, ignore_errors=True)
-        voice = BASE / "sounds" / f"{name}.wav"
+        voice = BASE / "sounds" / f"name_{name}.wav"
         if voice.exists():
             voice.unlink(missing_ok=True)
         if removed:
@@ -133,9 +133,9 @@ class FaceMemory:
         folder = BASE / "faces" / old_name
         if folder.exists():
             folder.rename(BASE / "faces" / new_name)
-        voice = BASE / "sounds" / f"{old_name}.wav"
+        voice = BASE / "sounds" / f"name_{old_name}.wav"
         if voice.exists():
-            voice.rename(BASE / "sounds" / f"{new_name}.wav")
+            voice.rename(BASE / "sounds" / f"name_{new_name}.wav")
         self.save()
         return True
 
