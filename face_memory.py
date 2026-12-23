@@ -140,6 +140,36 @@ class FaceMemory:
         return True
 
 
+    def rebuild_person(self, name):
+        """Re-embed one person's vectors from their current photos on disk.
+
+        Call after adding/deleting a photo file so faces.json stays in sync
+        with faces/<name>/. A person with no usable photos is forgotten.
+        Returns the number of embeddings now stored for the person.
+        """
+        folder = BASE / "faces" / name
+        vecs = []
+        if folder.exists():
+            det = cv2.FaceDetectorYN.create(str(YUNET), "", (320, 320), 0.8)
+            for path in sorted(folder.glob("*.jpg")):
+                img = cv2.imread(str(path))
+                if img is None:
+                    continue
+                scale = min(1.0, 640 / max(img.shape[:2]))
+                img = cv2.resize(img, None, fx=scale, fy=scale)
+                det.setInputSize((img.shape[1], img.shape[0]))
+                _, faces = det.detect(img)
+                if faces is None or len(faces) != 1:
+                    continue
+                vecs.append(self.embed(img, faces[0]).tolist())
+        if vecs:
+            self.db[name] = vecs
+        else:
+            self.db.pop(name, None)
+        self.save()
+        return len(vecs)
+
+
 def enroll_folder(root=BASE / "faces"):
     memory = FaceMemory()
     memory.db = {}  # rebuild from photos, so deleting a folder forgets that person

@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -20,7 +21,10 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.GridLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.appcompat.app.AppCompatActivity
@@ -34,6 +38,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.File
@@ -42,6 +47,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 private const val GITHUB_API = "https://api.github.com/repos/FiNelSa/2026tubitak2204"
 private val NAME_RULE = Regex("[\\p{L}\\p{N}_-]+")
@@ -92,6 +98,14 @@ class MainActivity : AppCompatActivity() {
         get() = vm.updating
         set(value) { vm.updating = value }
 
+    // Pi Wi-Fi address (learned from STATUS) + photo gallery dialog state.
+    private var piIp: String = ""
+    private var pendingPhotos: String? = null
+    private var photosDialog: androidx.appcompat.app.AlertDialog? = null
+    private var photosGrid: GridLayout? = null
+    private var photosName: String? = null
+    private var photosExecutor: ExecutorService? = null
+
     private val askPermission = registerForActivityResult(RequestPermission()) { granted ->
         if (granted) connectLastOrPick() else notify(getString(R.string.no_permission))
     }
@@ -100,6 +114,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         ui = ActivityMainBinding.inflate(layoutInflater)
         setContentView(ui.root)
+        piIp = prefs().getString("pi_ip", "") ?: ""
 
         ui.btnConnect.setOnClickListener {
             if (socket != null) disconnect()
@@ -278,6 +293,7 @@ class MainActivity : AppCompatActivity() {
         R.string.rename_face to {
             askName(R.string.rename_face, R.string.save, null, face.name) { send("RENAME ${face.name} $it") }
         },
+        R.string.photos to { openPhotos(face.name) },
         R.string.voice to { send("VOICE ${face.name}") },
         R.string.delete_face to {
             val d = MaterialAlertDialogBuilder(this)
@@ -309,6 +325,163 @@ class MainActivity : AppCompatActivity() {
             if (NAME_RULE.matches(name)) { dialog.dismiss(); done(name) }
             else input.error = getString(R.string.bad_name)
         }
+    }
+
+    // ------------------------------------------------------------- Photo gallery
+
+    private fun openPhotos(name: String) {
+        if (piIp.isNotBlank()) showPhotos(name, piIp)
+        else {
+            pendingPhotos = name
+            send("STATUS", getString(R.string.camera))
+        }
+    }
+
+    private fun showPhotos(name: String, ip: String) {
+        photosName = name
+        photosExecutor?.shutdownNow()
+        photosExecutor = Executors.newSingleThreadExecutor()
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val grid = GridLayout(this).apply { columnCount = 3 }
+        photosGrid = grid
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            addView(ScrollView(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+                addView(grid)
+            })
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(name)
+            .setView(box)
+            .setNegativeButton(R.string.close, null)
+            .setPositiveButton(R.string.add_photo, null)
+            .create()
+        dialog.setOnDismissListener {
+            photosExecutor?.shutdownNow()
+            photosExecutor = null
+            photosDialog = null
+            photosGrid = null
+            photosName = null
+        }
+        photosDialog = dialog
+        dialog.show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            .setOnClickListener { send("ADD_PHOTO $name", getString(R.string.busy_add)) }
+        loadPhotos(name, ip)
+    }
+
+    private fun loadPhotos(name: String, ip: String) {
+        val exec = photosExecutor ?: return
+        val grid = photosGrid ?: return
+        exec.execute {
+            try {
+                val listed = httpBytes("http://$ip:8080/faces/${Uri.encode(name)}")
+                val files = JSONArray(String(listed, Charsets.UTF_8)).let {
+                    (0 until it.length()).map { i -> it.getString(i) }
+                }
+                runOnUiThread {
+                    grid.removeAllViews()
+                    if (files.isEmpty()) {
+                        grid.addView(TextView(this).apply { setText(R.string.photos_empty) })
+                    }
+                }
+                val cell = (resources.displayMetrics.widthPixels / 3).coerceAtLeast(80)
+                for (file in files) {
+                    if (isDestroyed) return@execute
+                    val bmp = decodeSampled(
+                        httpBytes("http://$ip:8080/faces/${Uri.encode(name)}/${Uri.encode(file)}"), 360)
+                        ?: continue
+                    val view = ImageView(this).apply {
+                        layoutParams = GridLayout.LayoutParams().apply {
+                            width = cell; height = cell
+                            setMargins(3, 3, 3, 3)
+                        }
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        setImageBitmap(bmp)
+                        contentDescription = file
+                        setOnClickListener { showPhotoPreview(name, file, ip) }
+                    }
+                    runOnUiThread { grid.addView(view) }
+                }
+            } catch (e: Exception) {
+                runOnUiThread { notify(getString(R.string.failed, e.message ?: "")) }
+            }
+        }
+    }
+
+    private fun showPhotoPreview(name: String, file: String, ip: String) {
+        val img = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(file)
+            .setView(img)
+            .setNegativeButton(R.string.close, null)
+            .setPositiveButton(R.string.delete_photo, null)
+            .create()
+        dialog.show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            .setTextColor(ContextCompat.getColor(this, R.color.danger))
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            .setOnClickListener {
+                (photosExecutor ?: Executors.newSingleThreadExecutor()).execute {
+                    try {
+                        val url = URL("http://$ip:8080/faces/${Uri.encode(name)}/${Uri.encode(file)}")
+                        val conn = url.openConnection() as HttpURLConnection
+                        conn.requestMethod = "DELETE"
+                        conn.connectTimeout = 5000
+                        conn.readTimeout = 5000
+                        val ok = conn.responseCode in 200..299
+                        conn.disconnect()
+                        runOnUiThread {
+                            if (ok) {
+                                dialog.dismiss()
+                                loadPhotos(name, ip)
+                                send("LIST")
+                            } else notify(getString(R.string.failed, "HTTP"))
+                        }
+                    } catch (e: Exception) {
+                        runOnUiThread { notify(getString(R.string.failed, e.message ?: "")) }
+                    }
+                }
+            }
+        (photosExecutor ?: Executors.newSingleThreadExecutor()).execute {
+            try {
+                val bmp = decodeSampled(
+                    httpBytes("http://$ip:8080/faces/${Uri.encode(name)}/${Uri.encode(file)}"), 1200)
+                if (bmp != null) runOnUiThread { img.setImageBitmap(bmp) }
+            } catch (e: Exception) {
+                runOnUiThread { notify(getString(R.string.failed, e.message ?: "")) }
+            }
+        }
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    private fun httpBytes(url: String, method: String = "GET"): ByteArray {
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 5000
+        conn.readTimeout = 10000
+        conn.useCaches = false
+        val code = conn.responseCode
+        if (code !in 200..299) {
+            conn.disconnect()
+            throw IOException("HTTP $code")
+        }
+        return conn.inputStream.use { it.readBytes() }
+    }
+
+    private fun decodeSampled(data: ByteArray, maxDim: Int): android.graphics.Bitmap? {
+        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, opts)
+        if (opts.outWidth <= 0) return null
+        var sample = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / sample > maxDim) sample *= 2
+        opts.inJustDecodeBounds = false
+        opts.inSampleSize = sample
+        return BitmapFactory.decodeByteArray(data, 0, data.size, opts)
     }
 
     private fun notify(message: String) {
@@ -355,6 +528,7 @@ class MainActivity : AppCompatActivity() {
         cancelWatchdog()
         val timeoutMs = when {
             cmd.startsWith("ENROLL") -> 150_000L
+            cmd.startsWith("ADD_PHOTO") -> 120_000L
             cmd.startsWith("VOICE") -> 90_000L
             cmd.startsWith("WIFI_CONNECT") -> 60_000L
             else -> 45_000L
@@ -688,9 +862,25 @@ class MainActivity : AppCompatActivity() {
         } else if (cmd == "STATUS") {
             try {
                 val ip = JSONObject(reply.removePrefix("OK ")).optString("ip")
-                if (ip.isBlank()) notify(getString(R.string.camera_no_wifi))
-                else startActivity(Intent(this, CamActivity::class.java).putExtra("ip", ip))
+                if (ip.isNotBlank()) {
+                    piIp = ip
+                    prefs().edit().putString("pi_ip", ip).apply()
+                }
+                val pending = pendingPhotos
+                pendingPhotos = null
+                when {
+                    pending != null && ip.isNotBlank() -> showPhotos(pending, ip)
+                    pending != null -> notify(getString(R.string.camera_no_wifi))
+                    ip.isBlank() -> notify(getString(R.string.camera_no_wifi))
+                    else -> startActivity(Intent(this, CamActivity::class.java).putExtra("ip", ip))
+                }
             } catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
+        } else if (cmd == "ADD_PHOTO") {
+            notify(reply.removePrefix("OK "))
+            if (photosDialog?.isShowing == true && photosName != null && piIp.isNotBlank()) {
+                loadPhotos(photosName!!, piIp)
+            }
+            return send("LIST")
         } else {
             notify(getString(R.string.done))
             return send("LIST")

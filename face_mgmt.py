@@ -192,6 +192,30 @@ def rename_face(old_name, new_name):
         return False, f"degistirme basarisiz: {e}"
 
 
+def add_photo(name):
+    """Capture one extra photo for an existing person and re-embed them."""
+    name = name.strip()
+    mem = FaceMemory()
+    if name not in mem.db:
+        return False, f"{name} bulunamadi"
+    backup_db()
+    was_active = service_active()
+    if was_active:
+        service_stop()
+    try:
+        capture(name, count=1)            # uses Pi camera
+        n = mem.rebuild_person(name)
+        if was_active:
+            service_start()
+        if n == 0:
+            return False, "fotograf cekildi ama yuz bulunamadi"
+        return True, f"{name} icin fotograf eklendi ({n} fotograf)"
+    except Exception as e:
+        if was_active:
+            service_start()
+        return False, f"fotograf eklenemedi: {e}"
+
+
 def delete_face(name):
     name = name.strip()
     backup_db()

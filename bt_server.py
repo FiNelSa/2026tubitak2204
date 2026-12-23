@@ -11,6 +11,7 @@ a tiny line-oriented protocol:
     DELETE <isim>       -> OK / ERR
     RETRAIN             -> OK / ERR   (reloads faces.json, restarts emo)
     VOICE <isim>        -> OK / ERR   (online Turkish voice; Wi-Fi gerekir)
+    ADD_PHOTO <isim>    -> OK / ERR   (kameradan 1 foto ekle)
     STATUS              -> OK <json>
     ROLLBACK [yedek]    -> OK / ERR
     QUIT                -> closes connection
@@ -43,7 +44,7 @@ except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
 import wifi
 from face_mgmt import (
     list_faces, enroll, rename_face, delete_face, retrain,
-    synth_voice_online, status, rollback, list_backups, restart,
+    synth_voice_online, status, rollback, list_backups, restart, add_photo,
 )
 
 # Fixed service UUID so the Android app can find "Sosyal Gözlük" by UUID after pairing.
@@ -109,6 +110,11 @@ def handle_command(line):
             if not args:
                 return _resp_err("kullanim: VOICE <isim>")
             ok, msg = synth_voice_online(args[0])
+            return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "ADD_PHOTO":
+            if not args:
+                return _resp_err("kullanim: ADD_PHOTO <isim>")
+            ok, msg = add_photo(args[0])
             return _resp_ok(msg) if ok else _resp_err(msg)
         if cmd == "ROLLBACK":
             ok, msg = rollback(args[0] if args else None)

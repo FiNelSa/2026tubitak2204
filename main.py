@@ -10,11 +10,13 @@ Ses dosyaları gen_voices.py ile Wi-Fi üzerinden (Edge TTS) üretilir (sounds/ 
 import os
 os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 
+import json
 import signal
 import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,7 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 import numpy as np
 
-from face_memory import FaceMemory
+from face_memory import BASE, FaceMemory
 
 # ---------------- Ayarlar ----------------
 EMOTION_BACKEND = "hsemotion"   # "hsemotion" veya "deepface"
@@ -434,11 +436,71 @@ def _stream_loop(cam):
         time.sleep(max(0.0, 0.1 - (time.time() - t0)))
 
 
+def _photo_path(name, filename=None):
+    """faces/<name>[/<file>] yolunu çözer; dizin dışına taşmayı yasaklar."""
+    faces = (BASE / "faces").resolve()
+    folder = (faces / name).resolve()
+    if not folder.is_relative_to(faces):
+        return None
+    if filename is None:
+        return folder
+    path = (folder / filename).resolve()
+    return path if path.is_relative_to(folder) else None
+
+
 class _StreamHandler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _send_json(self, obj, code=200):
+        body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _face_parts(self):
+        parts = [urllib.parse.unquote(p) for p in
+                 urllib.parse.urlparse(self.path).path.split("/") if p]
+        return parts[1:] if parts and parts[0] == "faces" else None
+
+    def do_DELETE(self):
+        parts = self._face_parts()
+        if not parts or len(parts) != 2:
+            return self._send_json({"error": "not found"}, 404)
+        name, filename = parts
+        path = _photo_path(name, filename)
+        if path is None or not filename.endswith(".jpg") or not path.is_file():
+            return self._send_json({"error": "not found"}, 404)
+        path.unlink()
+        n = memory.rebuild_person(name) if memory is not None else -1
+        log(f"Fotoğraf silindi: {name}/{filename} (kalan: {n})")
+        self._send_json({"photos": n, "exists": memory is not None and name in memory.db})
+
     def do_GET(self):
+        face_parts = self._face_parts()
+        if face_parts is not None:
+            if len(face_parts) == 1:
+                folder = _photo_path(face_parts[0])
+                if folder is None or not folder.is_dir():
+                    return self._send_json({"error": "not found"}, 404)
+                files = sorted(p.name for p in folder.glob("*.jpg"))
+                return self._send_json(files)
+            if len(face_parts) == 2:
+                name, filename = face_parts
+                path = _photo_path(name, filename)
+                if path is None or not filename.endswith(".jpg") or not path.is_file():
+                    return self._send_json({"error": "not found"}, 404)
+                data = path.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            return self._send_json({"error": "not found"}, 404)
         if self.path in ("/frame.jpg", "/frame"):
             with _frame_cond:
                 jpeg = _latest_jpeg
