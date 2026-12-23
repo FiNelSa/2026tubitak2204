@@ -6,6 +6,11 @@ set -e
 cd "$(dirname "$0")"
 git pull --ff-only
 
+# venv bagimliliklarini guncelle (edge-tts vb.; eksik kalirsa ses uretimi calismaz)
+if [ -x "$HOME/emo/bin/pip" ]; then
+  "$HOME/emo/bin/pip" install -r requirements.txt
+fi
+
 # BlueZ 5.66, yerel /run/sdp soketini yalnızca bluetoothd --compat ile oluşturur.
 # pybluez'in advertise_service'i SDP kaydı için bu soketi kullanır; yoksa
 # "[Errno 2] No such file or directory" hatası verir.

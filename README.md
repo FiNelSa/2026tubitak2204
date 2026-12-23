@@ -7,6 +7,7 @@ Kameradan yüz bulur (YuNet), duygusunu tahmin eder (HSEmotion veya DeepFace) ve
 git clone https://github.com/FiNelSa/2026tubitak2204.git ~/app
 cd ~/app
 source ~/emo/bin/activate
+pip install -r requirements.txt   # edge-tts vb. (tüm bağımlılıklarıyla kur)
 python gen_voices.py          # sounds/ klasörünü üretir (Wi-Fi gerekir)
 sudo cp emo.service /etc/systemd/system/
 sudo systemctl daemon-reload

@@ -48,7 +48,12 @@ def _require_online():
 
 def synth_edge(text, wav_path):
     _require_online()
-    import edge_tts
+    try:
+        import edge_tts
+    except ImportError as e:
+        raise RuntimeError(
+            "edge-tts kurulu değil: `pip install edge-tts` calistirin "
+            f"(ve bagimliliklariyla: pip install -r requirements.txt): {e}") from e
     mp3 = wav_path + ".mp3"
     asyncio.run(edge_tts.Communicate(text, EDGE_VOICE, rate=EDGE_RATE).save(mp3))
     r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", mp3,
