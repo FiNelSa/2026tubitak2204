@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.InputType
+import android.util.Log
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
@@ -322,7 +323,8 @@ class MainActivity : AppCompatActivity() {
         val poller = Executors.newSingleThreadExecutor()
         val img = ImageView(this).apply {
             setBackgroundColor(Color.BLACK)
-            adjustViewBounds = true
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         val dialog = MaterialAlertDialogBuilder(this)
@@ -336,9 +338,10 @@ class MainActivity : AppCompatActivity() {
         }
         dialog.show()
         dialog.window?.setLayout(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         poller.execute {
             val url = URL("http://$ip:8080/frame.jpg")
+            val loggedFailure = AtomicBoolean(false)
             while (!stop.get() && !isDestroyed) {
                 try {
                     val conn = url.openConnection() as HttpURLConnection
@@ -352,6 +355,9 @@ class MainActivity : AppCompatActivity() {
                     }
                 } catch (e: Exception) {
                     // Pi uyuyorsa/ulaşılamazsa kısa bekleyip yeniden dener
+                    if (loggedFailure.compareAndSet(false, true)) {
+                        Log.e("SosyalGozlukCam", "frame alinamadi: $url", e)
+                    }
                 }
                 try { Thread.sleep(200) } catch (e: InterruptedException) { break }
             }
