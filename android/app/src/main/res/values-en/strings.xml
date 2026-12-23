@@ -24,6 +24,8 @@
     <string name="rename_face">Rename Face</string>
     <string name="voice">Regenerate Voice (Wi-Fi required)</string>
     <string name="camera">Camera (live)</string>
+    <string name="cam_live">LIVE</string>
+    <string name="cam_connecting">Connecting to camera…</string>
     <string name="camera_no_wifi">The Pi is not on Wi-Fi. Connect the Pi to Wi-Fi first to see the camera.</string>
     <string name="delete_face">Delete</string>
     <string name="save">Save</string>
