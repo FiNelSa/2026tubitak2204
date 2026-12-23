@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Raspberry Pi 4: YuNet yüz algılama + duygu analizi + sesli çıktı.
 
-Akış: her PERIOD saniyede bir her kameradan taze kare al -> yüz bul ->
-en büyük yüzü kırp -> duygu olasılıkları -> zamanla yumuşat (EMA) ->
-yeni duygu CONFIRM_N tarama üst üste çıkarsa hazır WAV dosyasını çal.
+Akış: her PERIOD saniyede bir her kameradan taze kare al -> yüzleri bul ->
+mesafe kapısını geçen her yüzü kırp -> kişi başına tanı/duygu (EMA) ->
+yeni duygu CONFIRM_N tarama üst üste çıkarsa hazır WAV dosyalarını çal.
 Duygu motoru: "hsemotion" (daha doğru, hafif) veya "deepface".
 Ses dosyaları gen_voices.py ile Wi-Fi üzerinden (Edge TTS) üretilir (sounds/ klasörü).
 """
@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import cv2
 import numpy as np
 
+from distance_config import get_max_distance_m
 from face_memory import BASE, FaceMemory
 
 # ---------------- Ayarlar ----------------
@@ -42,6 +43,10 @@ WAKE_LEAD = 0.8           # sn, ses kartı uyansın diye baştaki hışırtı (h
 WORD_GAP = 0.15           # sn, isim ile duygu arası
 SPEAK_GAP = 2.5           # iki konuşma arası minimum süre (sn)
 BIAS = {}                 # duygu ağırlıkları, ör. {"neutral": 1.3, "sad": 0.8}; log'a bakıp ayarla
+# Mesafe kapısı: uzaklık = FOCAL_PX * FACE_WIDTH_M / yüz_kutusu_genişliği (DETECT_W karesinde px).
+# Uyguladan ayarlanır (distance.json); daha uzaktaki yüz taranmaz. Kamera değişirse FOCAL_PX'i kalibre edin.
+FACE_WIDTH_M = 0.16       # ortalama yüz genişliği (m)
+FOCAL_PX = 800.0          # DETECT_W genişliğindeki kare için odak uzaklığı (px, Pi kamera ~62° HFOV)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 MODEL = os.path.join(HERE, "face_detection_yunet_2023mar.onnx")
@@ -64,16 +69,22 @@ HSE_MAP = {"Anger": "angry", "Disgust": "disgust", "Fear": "fear",
            "Sadness": "sad", "Surprise": "surprise"}
 
 running = True
-_live = {"person": None, "emotion": None, "t": 0.0}   # akış etiketi için son tanı/duygu
+# Akış etiketleri: taranan her yüz için {box:(nx,ny,nw,nh), person, emotion, t}
+_live_faces = []
 _live_lock = threading.Lock()
 _latest_jpeg = None
 _frame_cond = threading.Condition()
 _frame_seq = 0
 
 
-def _set_live(person, emotion):
+def _set_live_faces(items):
     with _live_lock:
-        _live.update(person=person, emotion=emotion, t=time.time())
+        _live_faces[:] = items
+
+
+def _live_faces_snapshot():
+    with _live_lock:
+        return list(_live_faces)
 
 
 face_pad = 0.05           # yüz kutusuna eklenen pay (motora göre ayarlanır)
@@ -190,14 +201,11 @@ class Cam:
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAM_W)
         self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, CAM_H)
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        self.ema = None           # yumuşatılmış duygu olasılıkları
-        self.cand = None          # aday duygu
-        self.cand_n = 0           # aday üst üste kaç tarama
-        self.last_spoken = None
+        # Kişi başına durum: anahtar = kayıtlı isim ya da bilinmeyen yuvası ("Bilinmiyor#0"..)
+        # değer: ema, cand/cand_n (duygu onayı), name_n (isim onayı), last_spoken, last_seen, last_scan
+        self.identities = {}
+        self.scan_seq = 0
         self.last_face_t = 0.0
-        self.person = None        # onaylanmış isim
-        self.name_cand = None
-        self.name_n = 0
 
     def opened(self):
         return self.cap.isOpened()
@@ -211,13 +219,8 @@ class Cam:
         return f if ok else None
 
     def reset(self):
-        self.ema = None
-        self.cand = None
-        self.cand_n = 0
-        self.last_spoken = None
-        self.person = None
-        self.name_cand = None
-        self.name_n = 0
+        self.identities = {}
+        self.scan_seq = 0
 
     def release(self):
         self.cap.release()
@@ -281,85 +284,151 @@ def emotion_probs(crop):
 
 
 # ---------------- Algılama + analiz ----------------
-def find_face(det, frame):
-    """En büyük yüzün (kırpılmış görüntü, küçük kare, YuNet satırı) döndürür, yoksa None."""
+def estimate_distance_m(face_w_det):
+    """Yüz kutusu genişliğinden (DETECT_W karesinde px) yaklaşık uzaklık (m)."""
+    if face_w_det <= 0:
+        return float("inf")
+    return FOCAL_PX * FACE_WIDTH_M / face_w_det
+
+
+def find_faces(det, frame):
+    """Tüm yüzler: crop, YuNet satırı, normalize kutu, algılama genişliği/alanı içeren dict listesi."""
     h, w = frame.shape[:2]
     s = DETECT_W / w if w > DETECT_W else 1.0
     small = cv2.resize(frame, (int(w * s), int(h * s))) if s < 1.0 else frame
     det.setInputSize((small.shape[1], small.shape[0]))
     _, faces = det.detect(small)
     if faces is None:
-        return None
-    f = max(faces, key=lambda r: r[2] * r[3])
-    x, y, bw, bh = f[:4] / s
-    px, py = bw * face_pad, bh * face_pad
-    x0, y0 = int(max(x - px, 0)), int(max(y - py, 0))
-    x1, y1 = int(min(x + bw + px, w)), int(min(y + bh + py, h))
-    crop = frame[y0:y1, x0:x1]
-    if crop.size == 0 or crop.shape[0] < 20 or crop.shape[1] < 20:
-        return None
-    return crop, small, f
+        return [], small
+    out = []
+    for f in faces:
+        x, y, bw, bh = f[:4] / s
+        px, py = bw * face_pad, bh * face_pad
+        x0, y0 = int(max(x - px, 0)), int(max(y - py, 0))
+        x1, y1 = int(min(x + bw + px, w)), int(min(y + bh + py, h))
+        crop = frame[y0:y1, x0:x1]
+        if crop.size == 0 or crop.shape[0] < 20 or crop.shape[1] < 20:
+            continue
+        out.append({"crop": crop, "row": f,
+                    "box_norm": (x / w, y / h, bw / w, bh / h),
+                    "w_det": float(f[2]), "area_det": float(f[2] * f[3])})
+    return out, small
+
+
+def _identity(cam, key):
+    return cam.identities.setdefault(key, {
+        "ema": None, "cand": None, "cand_n": 0, "name_n": 0,
+        "last_spoken": None, "last_seen": 0.0, "last_scan": -1})
 
 
 def handle_cam(cam, det):
     frame = cam.frame()
     if frame is None:
         return
-    found = find_face(det, frame)
     now = time.time()
+    cam.scan_seq += 1
+    # kişi başına süre dolumu: CLEAR_AFTER boyunca görülmeyen ismin/yuvanın durumu silinir
+    for key in [k for k, v in cam.identities.items()
+                if v["last_seen"] and now - v["last_seen"] > CLEAR_AFTER]:
+        del cam.identities[key]
 
-    if found is None:
-        _set_live(None, None)
-        if now - cam.last_face_t > CLEAR_AFTER:
-            cam.reset()
+    found, small = find_faces(det, frame)
+    if not found:
+        _set_live_faces([])
         return
     cam.last_face_t = now
-    crop, small, face = found
 
-    # kişiyi tanı: aynı sonuç CONFIRM_N kez üst üste gelirse kabul et
-    name = memory.identify(small, face)
-    if name == cam.name_cand:
-        cam.name_n += 1
-    else:
-        cam.name_cand, cam.name_n = name, 1
-    if cam.name_n >= CONFIRM_N and name != cam.person:
-        cam.person = name
-        cam.ema = None            # yeni kişi: eski duygu geçmişini karıştırma
-
-    try:
-        probs = emotion_probs(crop)
-    except Exception as e:
-        log(f"cam{cam.idx} analiz hatası: {e}")
+    # mesafe kapısı: uzaklıktan daha uzaktaki yüz taranmaz (sayı sınırı yok, hepsi taranır)
+    max_d = get_max_distance_m()
+    gated = []
+    for f in found:
+        f["dist_m"] = estimate_distance_m(f["w_det"])
+        if f["dist_m"] <= max_d:
+            gated.append(f)
+    if not gated:
+        _set_live_faces([])
         return
 
-    # zamanla yumuşat: tek karedeki titreşimi azaltır
-    if cam.ema is None:
-        cam.ema = dict(probs)
-    else:
-        for k, v in probs.items():
-            cam.ema[k] = EMA_ALPHA * v + (1 - EMA_ALPHA) * cam.ema[k]
+    gated.sort(key=lambda f: f["box_norm"][0])   # soldan sağa
+    for f in gated:
+        f["name"] = memory.identify(small, f["row"])
 
-    raw = max(probs, key=probs.get)
-    top = max(cam.ema, key=cam.ema.get)
-    conf = cam.ema[top]
-    log(f"cam{cam.idx}: ham={raw} {probs[raw]:.0f}% | yumuşak={top} {conf:.0f}%")
-    _set_live(cam.person, top)
+    # aynı taramada aynı isim: yalnızca en büyüğü ismi taşır, diğerleri bilinmeyene düşer
+    by_name = {}
+    for f in gated:
+        if f["name"]:
+            by_name.setdefault(f["name"], []).append(f)
+    for group in by_name.values():
+        if len(group) > 1:
+            winner = max(group, key=lambda f: f["area_det"])
+            for f in group:
+                if f is not winner:
+                    f["name"] = None
 
-    if conf < MIN_CONF:
-        cam.cand, cam.cand_n = None, 0
-        return
+    # bilinmeyenler soldan sağa yuva anahtarına bağlanır (durum isme göre değil, yuvaya göre)
+    slot = 0
+    for f in gated:
+        if f["name"]:
+            f["key"] = f["name"]
+        else:
+            f["key"] = f"Bilinmiyor#{slot}"
+            slot += 1
 
-    if top == cam.cand:
-        cam.cand_n += 1
-    else:
-        cam.cand, cam.cand_n = top, 1
+    live, pending = [], []
+    for f in gated:
+        st = _identity(cam, f["key"])
+        if f["name"]:
+            st["name_n"] = st["name_n"] + 1 if st["last_scan"] == cam.scan_seq - 1 else 1
+        st["last_seen"], st["last_scan"] = now, cam.scan_seq
+        name_confirmed = bool(f["name"]) and st["name_n"] >= CONFIRM_N
 
-    # ifade değiştiyse (son söylenenden farklı ve onaylandıysa) söyle
-    said = (cam.person, top)
-    if cam.cand_n >= CONFIRM_N and said != cam.last_spoken:
-        keys = ["name_" + cam.person, top] if cam.person else [top]
+        try:
+            probs = emotion_probs(f["crop"])
+        except Exception as e:
+            log(f"cam{cam.idx} analiz hatası: {e}")
+            continue
+
+        # zamanla yumuşat: tek karedeki titreşimi azaltır (kişi başına EMA)
+        if st["ema"] is None:
+            st["ema"] = dict(probs)
+        else:
+            for k, v in probs.items():
+                st["ema"][k] = EMA_ALPHA * v + (1 - EMA_ALPHA) * st["ema"][k]
+
+        raw = max(probs, key=probs.get)
+        top = max(st["ema"], key=st["ema"].get)
+        conf = st["ema"][top]
+        log(f"cam{cam.idx}: {f['key']} {f['dist_m']:.1f}m ham={raw} {probs[raw]:.0f}% | yumuşak={top} {conf:.0f}%")
+        live.append({"box": f["box_norm"],
+                     "person": f["name"] if name_confirmed else None,
+                     "emotion": top, "t": now})
+
+        if conf < MIN_CONF:
+            st["cand"], st["cand_n"] = None, 0
+            continue
+        if top == st["cand"]:
+            st["cand_n"] += 1
+        else:
+            st["cand"], st["cand_n"] = top, 1
+
+        # bu kişi için değiştiyse söyleme adayına ekle (tümü tek seferde söylenir)
+        said = (f["name"] if name_confirmed else None, top)
+        if st["cand_n"] >= CONFIRM_N and said != st["last_spoken"]:
+            keys = []
+            if name_confirmed:
+                if os.path.exists(os.path.join(SOUND_DIR, "name_" + f["name"] + ".wav")):
+                    keys.append("name_" + f["name"])
+            elif os.path.exists(os.path.join(SOUND_DIR, "bilinmiyor.wav")):
+                keys.append("bilinmiyor")
+            keys.append(top)
+            pending.append((st, said, keys))
+
+    _set_live_faces(live)
+    if pending:
+        keys = [k for _, _, ks in pending for k in ks]
         if speak(*keys):
-            cam.last_spoken = said
+            for st, said, _ in pending:
+                st["last_spoken"] = said
 
 
 # ---------------- Canlı kamera akışı (Wi-Fi) ----------------
@@ -398,6 +467,16 @@ def _draw_label(img, text, x, y):
         return img
 
 
+def _iou(a, b):
+    ax, ay, aw, ah = a
+    bx, by, bw, bh = b
+    x0, y0 = max(ax, bx), max(ay, by)
+    x1, y1 = min(ax + aw, bx + bw), min(ay + ah, by + bh)
+    inter = max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    union = aw * ah + bw * bh - inter
+    return inter / union if union > 0 else 0.0
+
+
 def _stream_loop(cam):
     """Yalnızca algılama yapan hafif döngü: kutular + son tanı/duygu etiketi basar."""
     try:
@@ -421,15 +500,29 @@ def _stream_loop(cam):
         if faces is not None and len(faces):
             boxes = [(int(f[0] * k), int(f[1] * k), int(f[2] * k), int(f[3] * k))
                      for f in faces]
-            main_box = max(boxes, key=lambda b: b[2] * b[3])
-            for (x, y, bw, bh) in boxes:
-                col = (0, 200, 0) if (x, y, bw, bh) == main_box else (0, 180, 180)
-                cv2.rectangle(out, (x, y), (x + bw, y + bh), col, 3 if col == (0, 200, 0) else 2)
-            with _live_lock:
-                person, emotion, lt = _live["person"], _live["emotion"], _live["t"]
-            if emotion and time.time() - lt < 5:
-                label = f"{person or 'Bilinmiyor'}, {EMOTION_TR.get(emotion, emotion)}"
-                out = _draw_label(out, label, main_box[0], main_box[1])
+            oh, ow = out.shape[:2]
+            live = [it for it in _live_faces_snapshot() if time.time() - it["t"] < 5]
+            # akış kutularını son tarama etiketleriyle IoU ile eşle (bire bir, en iyi eşleşme önce)
+            pairs = []
+            for bi, b in enumerate(boxes):
+                bn = (b[0] / ow, b[1] / oh, b[2] / ow, b[3] / oh)
+                for li, it in enumerate(live):
+                    v = _iou(bn, it["box"])
+                    if v >= 0.3:
+                        pairs.append((v, bi, li))
+            pairs.sort(reverse=True)
+            matched, used = {}, set()
+            for _, bi, li in pairs:
+                if bi not in matched and li not in used:
+                    matched[bi] = live[li]
+                    used.add(li)
+            for bi, (x, y, bw, bh) in enumerate(boxes):
+                col = (0, 200, 0) if bi in matched else (0, 180, 180)
+                cv2.rectangle(out, (x, y), (x + bw, y + bh), col, 3 if bi in matched else 2)
+            for bi in sorted(matched, key=lambda i: boxes[i][0]):
+                it = matched[bi]
+                label = f"{it['person'] or 'Bilinmiyor'}, {EMOTION_TR.get(it['emotion'], it['emotion'])}"
+                out = _draw_label(out, label, boxes[bi][0], boxes[bi][1])
         ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 65])
         if ok:
             _publish(buf.tobytes())

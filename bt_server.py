@@ -12,6 +12,8 @@ a tiny line-oriented protocol:
     RETRAIN             -> OK / ERR   (reloads faces.json, restarts emo)
     VOICE <isim>        -> OK / ERR   (online Turkish voice; Wi-Fi gerekir)
     ADD_PHOTO <isim>    -> OK / ERR   (kameradan 1 foto ekle)
+    DISTANCE            -> OK <metre> (gecerli tarama mesafesi)
+    SETDISTANCE <metre> -> OK <metre> / ERR
     STATUS              -> OK <json>
     ROLLBACK [yedek]    -> OK / ERR
     QUIT                -> closes connection
@@ -42,6 +44,7 @@ except Exception as exc:  # pragma: no cover - only missing on non-Pi/dev boxes
     sys.exit(1)
 
 import wifi
+from distance_config import get_max_distance_m, set_max_distance_m
 from face_mgmt import (
     list_faces, enroll, rename_face, delete_face, retrain,
     synth_voice_online, status, rollback, list_backups, restart, add_photo,
@@ -116,6 +119,15 @@ def handle_command(line):
                 return _resp_err("kullanim: ADD_PHOTO <isim>")
             ok, msg = add_photo(args[0])
             return _resp_ok(msg) if ok else _resp_err(msg)
+        if cmd == "DISTANCE":
+            return _resp_ok(str(get_max_distance_m()))
+        if cmd == "SETDISTANCE":
+            if not args:
+                return _resp_err("kullanim: SETDISTANCE <metre>")
+            try:
+                return _resp_ok(str(set_max_distance_m(args[0])))
+            except ValueError as exc:
+                return _resp_err(str(exc))
         if cmd == "ROLLBACK":
             ok, msg = rollback(args[0] if args else None)
             return _resp_ok(msg) if ok else _resp_err(msg)

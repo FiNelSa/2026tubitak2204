@@ -31,7 +31,7 @@ PHRASES = {
     "happy": "mutlu", "sad": "üzgün", "angry": "kızgın",
     "surprise": "şaşkın", "fear": "korkmuş",
     "disgust": "tiksinmiş", "neutral": "normal",
-    "hazir": "Hazır", "kapaniyor": "Kapanıyor",
+    "hazir": "Hazır", "kapaniyor": "Kapanıyor", "bilinmiyor": "Bilinmiyor",
 }
 
 

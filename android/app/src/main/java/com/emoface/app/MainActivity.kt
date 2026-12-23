@@ -263,6 +263,7 @@ class MainActivity : AppCompatActivity() {
         val actions = mutableListOf<Pair<Int, () -> Unit>>()
         if (reader != null && busyText == null) {
             actions += R.string.camera to { send("STATUS", getString(R.string.camera)) }
+            actions += R.string.scan_distance to { send("DISTANCE") }
             actions += R.string.wifi to { send("WIFI_LIST", getString(R.string.busy_scan)) }
             actions += R.string.refresh to { send("LIST") }
             actions += R.string.retrain to { send("RETRAIN") }
@@ -324,6 +325,26 @@ class MainActivity : AppCompatActivity() {
             val name = input.text.toString().trim()
             if (NAME_RULE.matches(name)) { dialog.dismiss(); done(name) }
             else input.error = getString(R.string.bad_name)
+        }
+    }
+
+    private fun askDistance(current: Double) {
+        val input = EditText(this).apply {
+            setHint(R.string.scan_distance)
+            setText(current.toString())
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val box = FrameLayout(this).apply { setPadding(pad, 0, pad, 0); addView(input) }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.scan_distance).setMessage(R.string.scan_distance_help).setView(box)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.save, null)
+            .show()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val v = input.text.toString().trim().replace(',', '.').toDoubleOrNull()
+            if (v != null && v in 0.5..10.0) { dialog.dismiss(); send("SETDISTANCE $v") }
+            else input.error = getString(R.string.bad_distance)
         }
     }
 
@@ -875,6 +896,10 @@ class MainActivity : AppCompatActivity() {
                     else -> startActivity(Intent(this, CamActivity::class.java).putExtra("ip", ip))
                 }
             } catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
+        } else if (cmd == "DISTANCE") {
+            val v = reply.removePrefix("OK ").trim().toDoubleOrNull()
+            if (v != null) askDistance(v)
+            else notify(getString(R.string.failed, reply))
         } else if (cmd == "ADD_PHOTO") {
             notify(reply.removePrefix("OK "))
             if (photosDialog?.isShowing == true && photosName != null && piIp.isNotBlank()) {
