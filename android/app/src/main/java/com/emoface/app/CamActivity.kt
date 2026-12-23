@@ -51,77 +51,34 @@ class CamActivity : AppCompatActivity() {
         }
     }
 
-    /** MJPEG stream client: one connection, each part is a JPEG frame. */
     private fun pollLoop(ip: String) {
-        val url = URL("http://$ip:8080/stream")
+        val url = URL("http://$ip:8080/frame.jpg")
         val loggedFailure = AtomicBoolean(false)
         while (!stop.get() && !isDestroyed) {
             try {
                 val conn = url.openConnection() as HttpURLConnection
-                conn.connectTimeout = 5000
-                conn.readTimeout = 10000
+                conn.connectTimeout = 3000
+                conn.readTimeout = 3000
                 conn.useCaches = false
-                conn.inputStream.use { raw ->
-                    val input = java.io.BufferedInputStream(raw)
-                    while (!stop.get() && !isDestroyed) {
-                        val jpeg = readPart(input) ?: break
-                        val bmp = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)
-                        if (bmp != null && !stop.get()) {
-                            runOnUiThread {
-                                ui.camImage.setImageBitmap(bmp)
-                                if (firstFrame) {
-                                    firstFrame = false
-                                    ui.camConnecting.visibility = View.GONE
-                                    ui.camLivePill.visibility = View.VISIBLE
-                                }
-                            }
+                val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                conn.disconnect()
+                if (bmp != null && !stop.get()) {
+                    runOnUiThread {
+                        ui.camImage.setImageBitmap(bmp)
+                        if (firstFrame) {
+                            firstFrame = false
+                            ui.camConnecting.visibility = View.GONE
+                            ui.camLivePill.visibility = View.VISIBLE
                         }
                     }
                 }
-                conn.disconnect()
             } catch (e: Exception) {
                 if (loggedFailure.compareAndSet(false, true)) {
-                    Log.e("SosyalGozlukCam", "stream alinamadi: $url", e)
+                    Log.e("SosyalGozlukCam", "frame alinamadi: $url", e)
                 }
             }
-            try { Thread.sleep(500) } catch (e: InterruptedException) { break }
+            try { Thread.sleep(200) } catch (e: InterruptedException) { break }
         }
-    }
-
-    /** Reads one multipart chunk (headers until blank line, then Content-Length bytes). */
-    private fun readPart(input: java.io.InputStream): ByteArray? {
-        var contentLength = -1
-        while (true) {
-            val line = readLine(input) ?: return null
-            if (line.isEmpty()) {
-                if (contentLength >= 0) break
-                continue  // part separator / stray blank line
-            }
-            if (line.startsWith("Content-Length:", ignoreCase = true)) {
-                contentLength = line.substringAfter(":").trim().toIntOrNull() ?: -1
-            }
-        }
-        val buf = ByteArray(contentLength)
-        var read = 0
-        while (read < buf.size) {
-            val n = input.read(buf, read, buf.size - read)
-            if (n < 0) return null
-            read += n
-        }
-        // trailing CRLF before next boundary
-        readLine(input)
-        return buf
-    }
-
-    private fun readLine(input: java.io.InputStream): String? {
-        val sb = StringBuilder()
-        while (true) {
-            val b = input.read()
-            if (b < 0) return if (sb.isEmpty()) null else sb.toString()
-            if (b == '\n'.code) break
-            if (b != '\r'.code) sb.append(b.toChar())
-        }
-        return sb.toString()
     }
 
     override fun onDestroy() {

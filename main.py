@@ -48,8 +48,8 @@ MODEL_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/"
 SOUND_DIR = os.path.join(HERE, "sounds")
 
 STREAM_PORT = 8080      # Wi-Fi üzerinden canlı kamera (JPEG): /frame.jpg, /stream
-STREAM_W = 800          # yayındaki kare genişliği
-STREAM_DETECT_W = 480   # akış algılama genişliği (hız için)
+STREAM_W = 960          # yayındaki kare genişliği
+STREAM_DETECT_W = 640   # akış algılama genişliği
 EMOTION_TR = {"happy": "Mutlu", "sad": "Üzgün", "angry": "Kızgın",
               "surprise": "Şaşkın", "fear": "Korkmuş",
               "disgust": "Tiksinmiş", "neutral": "Nötr"}
@@ -205,13 +205,6 @@ class Cam:
         with self._lock:
             for _ in range(4):
                 self.cap.grab()
-            ok, f = self.cap.retrieve()
-        return f if ok else None
-
-    def frame_latest(self):
-        """Akış için: tek grab ile en son kareyi alır (4'lü flush yapmaz)."""
-        with self._lock:
-            self.cap.grab()
             ok, f = self.cap.retrieve()
         return f if ok else None
 
@@ -412,7 +405,7 @@ def _stream_loop(cam):
         return
     while running:
         t0 = time.time()
-        frame = cam.frame_latest()
+        frame = cam.frame()
         if frame is None:
             time.sleep(0.05)
             continue
@@ -435,10 +428,10 @@ def _stream_loop(cam):
             if emotion and time.time() - lt < 5:
                 label = f"{person or 'Bilinmiyor'}, {EMOTION_TR.get(emotion, emotion)}"
                 out = _draw_label(out, label, main_box[0], main_box[1])
-        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 60])
+        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 65])
         if ok:
             _publish(buf.tobytes())
-        time.sleep(max(0.0, 0.05 - (time.time() - t0)))
+        time.sleep(max(0.0, 0.1 - (time.time() - t0)))
 
 
 class _StreamHandler(BaseHTTPRequestHandler):
