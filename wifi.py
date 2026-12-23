@@ -1,4 +1,5 @@
 """Pi'nin Wi-Fi ayari (NetworkManager). Parola komut satirina/loga yazilmaz."""
+import socket
 import subprocess
 
 NMCLI = "/usr/bin/nmcli"
@@ -10,6 +11,16 @@ def _run(cmd, secret=None, timeout=45):
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip().replace("\n", " ") or "nmcli hatasi")
     return r.stdout
+
+
+def local_ip():
+    """Disariya paket gondermeden LAN IP'sini bulur (UDP connect hilesi)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            return s.getsockname()[0]
+    except OSError:
+        return ""
 
 
 def scan():

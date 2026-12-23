@@ -13,9 +13,11 @@ os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
 import signal
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 import wave
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import cv2
 import numpy as np
@@ -45,6 +47,13 @@ MODEL_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/"
              "face_detection_yunet/face_detection_yunet_2023mar.onnx")
 SOUND_DIR = os.path.join(HERE, "sounds")
 
+STREAM_PORT = 8080      # Wi-Fi üzerinden canlı kamera (JPEG): /frame.jpg, /stream
+STREAM_W = 960          # yayındaki kare genişliği
+STREAM_DETECT_W = 640   # akış algılama genişliği
+EMOTION_TR = {"happy": "Mutlu", "sad": "Üzgün", "angry": "Kızgın",
+              "surprise": "Şaşkın", "fear": "Korkmuş",
+              "disgust": "Tiksinmiş", "neutral": "Nötr"}
+
 # HSEmotion 8 sınıf sırası ve bizim anahtarlarımız (Contempt kullanılmıyor)
 HSE_CLASSES = ["Anger", "Contempt", "Disgust", "Fear",
                "Happiness", "Neutral", "Sadness", "Surprise"]
@@ -53,6 +62,18 @@ HSE_MAP = {"Anger": "angry", "Disgust": "disgust", "Fear": "fear",
            "Sadness": "sad", "Surprise": "surprise"}
 
 running = True
+_live = {"person": None, "emotion": None, "t": 0.0}   # akış etiketi için son tanı/duygu
+_live_lock = threading.Lock()
+_latest_jpeg = None
+_frame_cond = threading.Condition()
+_frame_seq = 0
+
+
+def _set_live(person, emotion):
+    with _live_lock:
+        _live.update(person=person, emotion=emotion, t=time.time())
+
+
 face_pad = 0.05           # yüz kutusuna eklenen pay (motora göre ayarlanır)
 _hse = None
 DeepFace = None
@@ -161,6 +182,7 @@ def system_stopping():
 class Cam:
     def __init__(self, idx):
         self.idx = idx
+        self._lock = threading.Lock()   # akış iş parçacığıyla paylaşılan kamera
         self.cap = cv2.VideoCapture(idx, cv2.CAP_V4L2)
         self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, CAM_W)
@@ -180,9 +202,10 @@ class Cam:
 
     def frame(self):
         """Tamponlanmış eski kareleri atıp taze kare döndürür."""
-        for _ in range(4):
-            self.cap.grab()
-        ok, f = self.cap.retrieve()
+        with self._lock:
+            for _ in range(4):
+                self.cap.grab()
+            ok, f = self.cap.retrieve()
         return f if ok else None
 
     def reset(self):
@@ -284,6 +307,7 @@ def handle_cam(cam, det):
     now = time.time()
 
     if found is None:
+        _set_live(None, None)
         if now - cam.last_face_t > CLEAR_AFTER:
             cam.reset()
         return
@@ -317,6 +341,7 @@ def handle_cam(cam, det):
     top = max(cam.ema, key=cam.ema.get)
     conf = cam.ema[top]
     log(f"cam{cam.idx}: ham={raw} {probs[raw]:.0f}% | yumuşak={top} {conf:.0f}%")
+    _set_live(cam.person, top)
 
     if conf < MIN_CONF:
         cam.cand, cam.cand_n = None, 0
@@ -333,6 +358,134 @@ def handle_cam(cam, det):
         keys = ["name_" + cam.person, top] if cam.person else [top]
         if speak(*keys):
             cam.last_spoken = said
+
+
+# ---------------- Canlı kamera akışı (Wi-Fi) ----------------
+def _publish(jpeg):
+    global _latest_jpeg, _frame_seq
+    with _frame_cond:
+        _latest_jpeg = jpeg
+        _frame_seq += 1
+        _frame_cond.notify_all()
+
+
+def _draw_label(img, text, x, y):
+    """Kutunun üstüne siyah zeminli etiket yazar (Türkçe için PIL varsa onu kullanır)."""
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        pil = Image.fromarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+        d = ImageDraw.Draw(pil)
+        font = None
+        for fp in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                   "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+            if os.path.exists(fp):
+                font = ImageFont.truetype(fp, 26)
+                break
+        if font is None:
+            font = ImageFont.load_default()
+        tw = d.textlength(text, font=font)
+        y0 = max(0, y - 34)
+        d.rectangle([x, y0, x + tw + 12, y0 + 34], fill=(0, 0, 0))
+        d.text((x + 6, y0 + 4), text, font=font, fill=(255, 255, 255))
+        return cv2.cvtColor(np.asarray(pil), cv2.COLOR_RGB2BGR)
+    except Exception:
+        folded = text.encode("ascii", "replace").decode("ascii").replace("?", "")
+        cv2.putText(img, folded, (x, max(20, y - 8)), cv2.FONT_HERSHEY_SIMPLEX,
+                    0.7, (0, 200, 0), 2)
+        return img
+
+
+def _stream_loop(cam):
+    """Yalnızca algılama yapan hafif döngü: kutular + son tanı/duygu etiketi basar."""
+    try:
+        det = cv2.FaceDetectorYN.create(MODEL, "", (STREAM_DETECT_W, 360), SCORE_THR)
+    except Exception as e:
+        log(f"Akış başlatılamadı: {e}")
+        return
+    while running:
+        t0 = time.time()
+        frame = cam.frame()
+        if frame is None:
+            time.sleep(0.05)
+            continue
+        h, w = frame.shape[:2]
+        s = STREAM_DETECT_W / w
+        small = cv2.resize(frame, (STREAM_DETECT_W, int(h * s)))
+        det.setInputSize((small.shape[1], small.shape[0]))
+        _, faces = det.detect(small)
+        out = cv2.resize(frame, (STREAM_W, int(h * STREAM_W / w)))
+        k = STREAM_W / small.shape[1]
+        if faces is not None and len(faces):
+            boxes = [(int(f[0] * k), int(f[1] * k), int(f[2] * k), int(f[3] * k))
+                     for f in faces]
+            main_box = max(boxes, key=lambda b: b[2] * b[3])
+            for (x, y, bw, bh) in boxes:
+                col = (0, 200, 0) if (x, y, bw, bh) == main_box else (0, 180, 180)
+                cv2.rectangle(out, (x, y), (x + bw, y + bh), col, 3 if col == (0, 200, 0) else 2)
+            with _live_lock:
+                person, emotion, lt = _live["person"], _live["emotion"], _live["t"]
+            if emotion and time.time() - lt < 5:
+                label = f"{person or 'Bilinmiyor'}, {EMOTION_TR.get(emotion, emotion)}"
+                out = _draw_label(out, label, main_box[0], main_box[1])
+        ok, buf = cv2.imencode(".jpg", out, [cv2.IMWRITE_JPEG_QUALITY, 65])
+        if ok:
+            _publish(buf.tobytes())
+        time.sleep(max(0.0, 0.1 - (time.time() - t0)))
+
+
+class _StreamHandler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path in ("/frame.jpg", "/frame"):
+            with _frame_cond:
+                jpeg = _latest_jpeg
+            if not jpeg:
+                self.send_response(503); self.end_headers(); return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(jpeg)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(jpeg)
+        elif self.path == "/stream":
+            self.send_response(200)
+            self.send_header("Content-Type",
+                             "multipart/x-mixed-replace; boundary=frame")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            sent = -1
+            try:
+                while running:
+                    with _frame_cond:
+                        _frame_cond.wait_for(lambda: _frame_seq != sent, timeout=5)
+                        jpeg, seq = _latest_jpeg, _frame_seq
+                    if not jpeg or seq == sent:
+                        continue
+                    sent = seq
+                    self.wfile.write(b"--frame\r\nContent-Type: image/jpeg\r\n"
+                                     b"Content-Length: " + str(len(jpeg)).encode()
+                                     + b"\r\n\r\n" + jpeg + b"\r\n")
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        else:
+            body = (b"<!doctype html><title>Sosyal Gozluk kamera</title>"
+                    b"<img src=/stream style='width:100%;background:#000'>")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+
+def _serve_stream(cam):
+    threading.Thread(target=_stream_loop, args=(cam,), daemon=True).start()
+    try:
+        ThreadingHTTPServer(("0.0.0.0", STREAM_PORT), _StreamHandler).serve_forever()
+    except Exception as e:
+        log(f"Kamera ağ sunucusu başlatılamadı: {e}")
 
 
 # ---------------- Ana ----------------
@@ -359,6 +512,8 @@ def main():
     global memory
     memory = FaceMemory()
     log(f"Tanınan kişiler: {list(memory.db)}")
+    threading.Thread(target=_serve_stream, args=(cams[0],), daemon=True).start()
+    log(f"Kamera akışı: http://<pi-ip>:{STREAM_PORT}/stream")
     log("Hazır.")
     say_blocking("hazir")
 

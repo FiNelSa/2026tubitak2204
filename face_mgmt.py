@@ -231,7 +231,9 @@ def retrain():
 
 
 def status():
+    import wifi
     return {
         "service_active": service_active(),
         "faces": [f["name"] for f in list_faces()["faces"]],
+        "ip": wifi.local_ip(),
     }

@@ -7,6 +7,7 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Build
@@ -20,6 +21,7 @@ import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
@@ -42,6 +44,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val GITHUB_API = "https://api.github.com/repos/FiNelSa/2026tubitak2204"
 private val NAME_RULE = Regex("[\\p{L}\\p{N}_-]+")
@@ -247,6 +251,7 @@ class MainActivity : AppCompatActivity() {
     private fun showMenu() {
         val actions = mutableListOf<Pair<Int, () -> Unit>>()
         if (reader != null && busyText == null) {
+            actions += R.string.camera to { send("STATUS", getString(R.string.camera)) }
             actions += R.string.wifi to { send("WIFI_LIST", getString(R.string.busy_scan)) }
             actions += R.string.refresh to { send("LIST") }
             actions += R.string.retrain to { send("RETRAIN") }
@@ -307,6 +312,49 @@ class MainActivity : AppCompatActivity() {
             val name = input.text.toString().trim()
             if (NAME_RULE.matches(name)) { dialog.dismiss(); done(name) }
             else input.error = getString(R.string.bad_name)
+        }
+    }
+
+    /** Live Pi camera: polls the annotated JPEG over Wi-Fi until the dialog closes.
+     *  Uses its own executor — vm.bt.io is single-threaded for Bluetooth commands. */
+    private fun showCamera(ip: String) {
+        val stop = AtomicBoolean(false)
+        val poller = Executors.newSingleThreadExecutor()
+        val img = ImageView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.camera)
+            .setView(img)
+            .setPositiveButton(R.string.close, null)
+            .create()
+        dialog.setOnDismissListener {
+            stop.set(true)
+            poller.shutdownNow()
+        }
+        dialog.show()
+        dialog.window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        poller.execute {
+            val url = URL("http://$ip:8080/frame.jpg")
+            while (!stop.get() && !isDestroyed) {
+                try {
+                    val conn = url.openConnection() as HttpURLConnection
+                    conn.connectTimeout = 3000
+                    conn.readTimeout = 3000
+                    conn.useCaches = false
+                    val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    conn.disconnect()
+                    if (bmp != null && !stop.get()) {
+                        runOnUiThread { if (!stop.get()) img.setImageBitmap(bmp) }
+                    }
+                } catch (e: Exception) {
+                    // Pi uyuyorsa/ulaşılamazsa kısa bekleyip yeniden dener
+                }
+                try { Thread.sleep(200) } catch (e: InterruptedException) { break }
+            }
         }
     }
 
@@ -684,6 +732,11 @@ class MainActivity : AppCompatActivity() {
         } else if (cmd == "WIFI_LIST") {
             try { showNetworks(JSONObject(reply.removePrefix("OK "))) }
             catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
+        } else if (cmd == "STATUS") {
+            try {
+                val ip = JSONObject(reply.removePrefix("OK ")).optString("ip")
+                if (ip.isBlank()) notify(getString(R.string.camera_no_wifi)) else showCamera(ip)
+            } catch (e: org.json.JSONException) { notify(getString(R.string.failed, reply)) }
         } else {
             notify(getString(R.string.done))
             return send("LIST")

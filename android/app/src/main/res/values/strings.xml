@@ -22,6 +22,8 @@
     <string name="start">Çekimi Başlat</string>
     <string name="rename_face">Yeniden Adlandır</string>
     <string name="voice">Sesi Yeniden Oluştur (Wi-Fi gerekir)</string>
+    <string name="camera">Kamera (canlı)</string>
+    <string name="camera_no_wifi">Pi Wi-Fi\'ye bağlı değil. Kamerayı görmek için önce Pi\'yi Wi-Fi\'ye bağlayın.</string>
     <string name="delete_face">Sil</string>
     <string name="save">Kaydet</string>
     <string name="cancel">Vazgeç</string>
