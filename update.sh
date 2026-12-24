@@ -2,7 +2,7 @@
 # Seçilen sürümü (Rust veya Python) günceller ve servisleri onunla başlatır.
 # Kullanım (Pi'de):
 #   bash ~/app/update.sh           sorar (Enter: şu an kullanılan sürüm)
-#   bash ~/app/update.sh rust      Rust sürümü (hazır program, GitHub release)
+#   bash ~/app/update.sh rust      Rust sürümü (2026tubitak2204R, main dalının son derlemesi)
 #   bash ~/app/update.sh python    Python sürümü (bu repo)
 # Bilgisayardan: ssh pi@emo.local "bash ~/app/update.sh rust"
 #   (sürüm yazılmazsa şu an kullanılan güncellenir)
@@ -11,7 +11,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 APP="$PWD"
 RUST_DIR="$HOME/app-rust"
-RUST_URL="https://github.com/FiNelSa/2026tubitak2204R/releases/latest/download"
+RUST_REPO="https://github.com/FiNelSa/2026tubitak2204R"
+RUST_URL="$RUST_REPO/releases/download/latest-build"   # her push'ta otomatik derlenir
 RUST_FILE="emo-pi4-arm64.tar.gz"
 
 if grep -qs app-rust /etc/systemd/system/emo.service; then current=rust; else current=python; fi
@@ -51,6 +52,12 @@ if [ "$choice" = rust ]; then
   if [ -d "$RUST_DIR/bin" ]; then mv "$RUST_DIR/bin" "$RUST_DIR/bin.old"; fi
   mv "$RUST_DIR/bin.new" "$RUST_DIR/bin"
   units="$RUST_DIR/bin/systemd"
+  built="$(cat "$RUST_DIR/bin/VERSION")"
+  pushed="$(git ls-remote "$RUST_REPO" refs/heads/main | cut -f1 || true)"
+  echo "Rust sürümü: ${built:0:7}"
+  if [ -n "$pushed" ] && [ "$built" != "$pushed" ]; then
+    echo "NOT: son push (${pushed:0:7}) henüz derlenmedi ya da derleme başarısız: $RUST_REPO/actions"
+  fi
 else
   # venv bagimliliklarini guncelle (edge-tts vb.; eksik kalirsa ses uretimi calismaz)
   if [ -x "$HOME/emo/bin/pip" ]; then
