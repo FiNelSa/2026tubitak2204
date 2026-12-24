@@ -14,11 +14,14 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now emo
 ```
 
-## Güncelleme
+## Güncelleme ve sürüm seçimi
+Pi'de iki sürümden biri çalışır: bu repodaki **Python** ya da [2026tubitak2204R](https://github.com/FiNelSa/2026tubitak2204R) reposundaki **Rust**. İkisi de aynı yüzleri, sesleri ve ayarları kullanır.
 ```bash
-bash ~/app/update.sh
-# veya bilgisayardan:
-ssh pi@emo.local "bash ~/app/update.sh"
+bash ~/app/update.sh           # sorar
+bash ~/app/update.sh rust      # Rust sürümünü kur/güncelle ve başlat
+bash ~/app/update.sh python    # Python sürümünü güncelle ve başlat
+# bilgisayardan (sürüm yazılmazsa şu an kullanılan güncellenir):
+ssh pi@emo.local "bash ~/app/update.sh rust"
 ```
 
 ## Dosyalar
@@ -26,7 +29,7 @@ ssh pi@emo.local "bash ~/app/update.sh"
 - `face_memory.py` yüz tanıma belleği (SFace embedding + faces.json)
 - `face_mgmt.py` uzaktan yüz yönetimi (ekle/sil/değiştir/yeniden eğit/ses)
 - `bt_server.py` Bluetooth RFCOMM sunucu (Android app ile iletişim)
-- `emo.service` systemd servisi, `update.sh` GitHub'dan çekip yeniden başlatır
+- `emo.service` systemd servisi, `update.sh` seçilen sürümü (Rust/Python) günceller ve başlatır
 - `sounds/`, `*.onnx` repoda yok, Pi'de üretilir/indirilir
 - `android/` Kotlin Android uygulaması (Bluetooth üzerinden yüz yönetimi)
 

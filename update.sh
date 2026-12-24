@@ -1,50 +1,104 @@
 #!/bin/bash
-# GitHub'daki son sürümü çek, servis dosyalarını güncelle, servisleri yeniden başlat.
-# Kullanım (Pi'de):      bash ~/app/update.sh
-# Kullanım (bilgisayardan): ssh pi@emo.local "bash ~/app/update.sh"
-set -e
+# Seçilen sürümü (Rust veya Python) günceller ve servisleri onunla başlatır.
+# Kullanım (Pi'de):
+#   bash ~/app/update.sh           sorar (Enter: şu an kullanılan sürüm)
+#   bash ~/app/update.sh rust      Rust sürümü (hazır program, GitHub release)
+#   bash ~/app/update.sh python    Python sürümü (bu repo)
+# Bilgisayardan: ssh pi@emo.local "bash ~/app/update.sh rust"
+#   (sürüm yazılmazsa şu an kullanılan güncellenir)
+# İki sürüm de ~/app içindeki yüzleri, sesleri ve ayarları kullanır.
+set -euo pipefail
 cd "$(dirname "$0")"
-git pull --ff-only
+APP="$PWD"
+RUST_DIR="$HOME/app-rust"
+RUST_URL="https://github.com/FiNelSa/2026tubitak2204R/releases/latest/download"
+RUST_FILE="emo-pi4-arm64.tar.gz"
 
-# venv bagimliliklarini guncelle (edge-tts vb.; eksik kalirsa ses uretimi calismaz)
-if [ -x "$HOME/emo/bin/pip" ]; then
-  "$HOME/emo/bin/pip" install -r requirements.txt
+if grep -qs app-rust /etc/systemd/system/emo.service; then current=rust; else current=python; fi
+choice="${1:-}"
+if [ -z "$choice" ] && [ -t 0 ]; then
+  echo "Hangi sürüm? (şu an: $current)"
+  echo "  1) rust"
+  echo "  2) python"
+  read -r -p "Seçim [Enter = $current]: " choice
+fi
+case "${choice:-$current}" in
+  1 | rust) choice=rust ;;
+  2 | python) choice=python ;;
+  *) echo "Kullanım: bash update.sh [rust|python]"; exit 1 ;;
+esac
+
+# Betiğin kendisi de güncellenir; yeni hali baştan çalıştırılır.
+if [ -z "${EMO_PULLED:-}" ]; then
+  git pull --ff-only
+  EMO_PULLED=1 exec bash "$APP/update.sh" "$choice"
 fi
 
-# BlueZ 5.66, yerel /run/sdp soketini yalnızca bluetoothd --compat ile oluşturur.
-# pybluez'in advertise_service'i SDP kaydı için bu soketi kullanır; yoksa
-# "[Errno 2] No such file or directory" hatası verir.
-# Debian unit'i ProtectSystem=strict kullanıyor: tum dosya sistemi ( /run dahil )
-# read-only oldugu icin bluetoothd soketi olusturamaz. ReadWritePaths=/run ile
-# /run'u yazilabilir yap. Drop-in ile --compat + ReadWritePaths ekle.
-BLUETOOTHD="$(command -v bluetoothd || true)"
-[ -x "$BLUETOOTHD" ] || BLUETOOTHD=/usr/libexec/bluetooth/bluetoothd
-sudo mkdir -p /etc/systemd/system/bluetooth.service.d
-sudo tee /etc/systemd/system/bluetooth.service.d/compat.conf >/dev/null <<EOF
+if [ "$choice" = rust ]; then
+  # Önce indir ve doğrula; bir hata olursa çalışan sürüme dokunulmaz.
+  tmp="$(mktemp -d)"
+  trap 'rm -rf "$tmp"' EXIT
+  echo "Rust sürümü indiriliyor..."
+  curl -fL --retry 3 --no-progress-meter -o "$tmp/$RUST_FILE" "$RUST_URL/$RUST_FILE"
+  curl -fL --retry 3 --no-progress-meter -o "$tmp/$RUST_FILE.sha256" "$RUST_URL/$RUST_FILE.sha256"
+  (cd "$tmp" && sha256sum -c "$RUST_FILE.sha256")
+  mkdir -p "$RUST_DIR"
+  rm -rf "$RUST_DIR/bin.new"
+  mkdir "$RUST_DIR/bin.new"
+  tar xzf "$tmp/$RUST_FILE" -C "$RUST_DIR/bin.new"
+  EMO_HOME="$APP" "$RUST_DIR/bin.new/emo" cmd LIST | grep -q '^OK '
+  rm -rf "$RUST_DIR/bin.old"
+  if [ -d "$RUST_DIR/bin" ]; then mv "$RUST_DIR/bin" "$RUST_DIR/bin.old"; fi
+  mv "$RUST_DIR/bin.new" "$RUST_DIR/bin"
+  units="$RUST_DIR/bin/systemd"
+else
+  # venv bagimliliklarini guncelle (edge-tts vb.; eksik kalirsa ses uretimi calismaz)
+  if [ -x "$HOME/emo/bin/pip" ]; then
+    "$HOME/emo/bin/pip" install -r requirements.txt
+  fi
+  units="$APP"
+
+  # BlueZ 5.66, yerel /run/sdp soketini yalnızca bluetoothd --compat ile oluşturur.
+  # pybluez'in advertise_service'i SDP kaydı için bu soketi kullanır; yoksa
+  # "[Errno 2] No such file or directory" hatası verir.
+  # Debian unit'i ProtectSystem=strict kullanıyor: tum dosya sistemi ( /run dahil )
+  # read-only oldugu icin bluetoothd soketi olusturamaz. ReadWritePaths=/run ile
+  # /run'u yazilabilir yap. Drop-in ile --compat + ReadWritePaths ekle.
+  BLUETOOTHD="$(command -v bluetoothd || true)"
+  [ -x "$BLUETOOTHD" ] || BLUETOOTHD=/usr/libexec/bluetooth/bluetoothd
+  sudo mkdir -p /etc/systemd/system/bluetooth.service.d
+  sudo tee /etc/systemd/system/bluetooth.service.d/compat.conf >/dev/null <<EOF
 [Service]
 ExecStart=
 ExecStart=$BLUETOOTHD --compat
 ReadWritePaths=/run
 EOF
+fi
 
-sudo cp emo.service /etc/systemd/system/emo.service
-sudo cp bt_server.service /etc/systemd/system/bt_server.service
 # bt_server pi olarak calisir; emo'yu parolasiz baslatip durdurabilsin.
 # Ayni sekilde Wi-Fi tarama/baglanma. Bozuk sudoers sudo'yu kilitler: once visudo ile dogrula.
-TMP="$(mktemp)"
-cat > "$TMP" <<'EOF'
+SUDOERS="$(mktemp)"
+cat > "$SUDOERS" <<'EOF'
 pi ALL=(root) NOPASSWD: /usr/bin/systemctl start emo, /usr/bin/systemctl stop emo, /usr/bin/systemctl restart emo
 pi ALL=(root) NOPASSWD: /usr/bin/nmcli -t -e no -f SSID device wifi list --rescan yes
 pi ALL=(root) NOPASSWD: /usr/bin/nmcli --wait 30 --ask device wifi connect *
 EOF
-sudo visudo -cf "$TMP"
-sudo install -m 0440 "$TMP" /etc/sudoers.d/emo
-rm -f "$TMP"
+sudo visudo -cf "$SUDOERS"
+sudo install -m 0440 "$SUDOERS" /etc/sudoers.d/emo
+rm -f "$SUDOERS"
+
+sudo systemctl stop emo bt_server || true
+sudo cp "$units/emo.service" "$units/bt_server.service" /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl restart bluetooth
+if [ "$choice" = python ]; then sudo systemctl restart bluetooth; fi
 sudo systemctl enable emo bt_server
-sudo systemctl restart emo
-sudo systemctl restart bt_server
-echo "Güncellendi: $(git log -1 --format='%h %s')"
-ls -l /run/sdp || echo "UYARI: /run/sdp yok -- journalctl -u bluetooth -n 20 --no-pager"
-systemctl is-active bluetooth bt_server || true
+sudo systemctl restart emo bt_server
+
+sleep 8
+if systemctl is-active emo bt_server; then
+  echo "Güncellendi: $choice sürümü çalışıyor."
+else
+  echo "UYARI: servis çalışmıyor -- journalctl -u emo -u bt_server -n 30 --no-pager"
+  if [ "$choice" = rust ]; then echo "Python'a dönmek için: bash $APP/update.sh python"; fi
+  exit 1
+fi
